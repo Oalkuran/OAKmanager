@@ -1,0 +1,1243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>OAKManager</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #0d1117;
+    --bg2: #161b22;
+    --bg3: #21262d;
+    --bg4: #30363d;
+    --border: #30363d;
+    --text: #e6edf3;
+    --text2: #8b949e;
+    --accent: #58a6ff;
+    --accent2: #1f6feb;
+    --hover: #1c2128;
+    --success: #3fb950;
+    --warning: #d29922;
+    --danger: #f85149;
+    --radius: 8px;
+    --radius-sm: 4px;
+  }
+  html, body { height: 100%; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans', Ubuntu, sans-serif; background: var(--bg); color: var(--text); font-size: 14px; overflow: hidden; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+
+  /* Layout */
+  .app { display: flex; height: 100vh; }
+
+  /* Sidebar */
+  .sidebar {
+    width: 260px; min-width: 260px;
+    background: var(--bg2);
+    border-right: 1px solid var(--border);
+    display: flex; flex-direction: column;
+    overflow: hidden;
+  }
+  .sidebar-header {
+    padding: 16px; font-size: 18px; font-weight: 700;
+    display: flex; align-items: center; gap: 8px;
+    border-bottom: 1px solid var(--border);
+    color: var(--accent);
+    user-select: none;
+  }
+  .sidebar-header svg { width: 24px; height: 24px; }
+  .sidebar-section {
+    padding: 8px 12px; font-size: 12px; font-weight: 600;
+    text-transform: uppercase; letter-spacing: 0.5px;
+    color: var(--text2); user-select: none;
+  }
+  .sidebar-items { flex: 1; overflow-y: auto; padding: 4px 8px; }
+  .sidebar-item {
+    display: flex; align-items: center; gap: 8px;
+    padding: 6px 10px; border-radius: var(--radius-sm);
+    cursor: pointer; color: var(--text);
+    transition: background 0.15s; user-select: none;
+    font-size: 13px;
+  }
+  .sidebar-item:hover { background: var(--hover); }
+  .sidebar-item.active { background: var(--accent2); color: #fff; }
+  .sidebar-item svg { width: 16px; height: 16px; flex-shrink: 0; opacity: 0.8; }
+  .sidebar-item .spacer { padding-left: 20px; }
+  .tree-item { padding-left: 24px; }
+
+  /* Main */
+  .main { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+
+  /* Toolbar */
+  .toolbar {
+    display: flex; align-items: center; gap: 6px;
+    padding: 8px 16px; background: var(--bg2);
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+  .toolbar-group { display: flex; align-items: center; gap: 4px; }
+  .toolbar-sep { width: 1px; height: 24px; background: var(--border); margin: 0 4px; }
+  .toolbar .btn {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 5px 10px; border: 1px solid var(--border);
+    border-radius: var(--radius-sm); background: var(--bg3);
+    color: var(--text); cursor: pointer; font-size: 12px;
+    transition: background 0.15s, border-color 0.15s;
+    white-space: nowrap;
+  }
+  .toolbar .btn:hover { background: var(--hover); border-color: var(--text2); }
+  .toolbar .btn:active { transform: scale(0.97); }
+  .toolbar .btn svg { width: 14px; height: 14px; }
+  .toolbar .btn.primary { background: var(--accent2); border-color: var(--accent2); color: #fff; }
+  .toolbar .btn.primary:hover { background: var(--accent); }
+  .toolbar .btn.danger { color: var(--danger); }
+  .toolbar .btn.danger:hover { background: var(--danger); border-color: var(--danger); color: #fff; }
+  .toolbar .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  /* Breadcrumb */
+  .breadcrumb {
+    display: flex; align-items: center; gap: 4px;
+    padding: 6px 16px; background: var(--bg);
+    border-bottom: 1px solid var(--border);
+    font-size: 13px; overflow-x: auto;
+    white-space: nowrap; user-select: none;
+  }
+  .breadcrumb::-webkit-scrollbar { height: 2px; }
+  .breadcrumb::-webkit-scrollbar-thumb { background: var(--border); }
+  .crumb {
+    color: var(--text2); cursor: pointer; padding: 2px 4px;
+    border-radius: var(--radius-sm); transition: 0.15s;
+  }
+  .crumb:hover { color: var(--accent); background: var(--hover); }
+  .crumb-sep { color: var(--text2); margin: 0 2px; opacity: 0.5; }
+
+  /* Search Bar */
+  .search-bar {
+    display: flex; align-items: center; gap: 6px;
+    margin-left: auto;
+  }
+  .search-bar input {
+    background: var(--bg); border: 1px solid var(--border);
+    border-radius: var(--radius-sm); padding: 4px 10px;
+    color: var(--text); font-size: 13px; width: 200px;
+    outline: none; transition: border-color 0.15s;
+  }
+  .search-bar input:focus { border-color: var(--accent); }
+  .search-bar input::placeholder { color: var(--text2); }
+
+  /* View Controls */
+  .view-controls { display: flex; gap: 2px; }
+  .view-btn {
+    padding: 4px 6px; border: 1px solid transparent;
+    border-radius: var(--radius-sm); background: transparent;
+    color: var(--text2); cursor: pointer; display: flex;
+    transition: 0.15s;
+  }
+  .view-btn:hover { color: var(--text); background: var(--hover); }
+  .view-btn.active { color: var(--accent); border-color: var(--border); background: var(--bg3); }
+  .view-btn svg { width: 16px; height: 16px; }
+
+  /* File area */
+  .file-area { flex: 1; overflow-y: auto; padding: 8px 16px; }
+  .file-area::-webkit-scrollbar { width: 8px; }
+  .file-area::-webkit-scrollbar-track { background: var(--bg); }
+  .file-area::-webkit-scrollbar-thumb { background: var(--bg4); border-radius: 4px; }
+  .file-area::-webkit-scrollbar-thumb:hover { background: var(--text2); }
+
+  /* List View */
+  .file-table { width: 100%; border-collapse: collapse; }
+  .file-table th {
+    text-align: left; padding: 8px 12px; font-size: 12px;
+    font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px;
+    color: var(--text2); border-bottom: 1px solid var(--border);
+    user-select: none; position: sticky; top: 0; background: var(--bg);
+    z-index: 1;
+  }
+  .file-table td {
+    padding: 6px 12px; border-bottom: 1px solid var(--border);
+    font-size: 13px; cursor: default;
+  }
+  .file-table tr { transition: background 0.1s; }
+  .file-table tr:hover { background: var(--hover); }
+  .file-table tr.selected { background: rgba(88, 166, 255, 0.1); }
+  .file-table .file-icon { width: 20px; text-align: center; margin-right: 8px; display: inline-block; }
+  .file-table .file-name { cursor: pointer; display: flex; align-items: center; gap: 4px; }
+  .file-table .file-name:hover { color: var(--accent); }
+  .file-table .size-col { width: 100px; color: var(--text2); }
+  .file-table .date-col { width: 160px; color: var(--text2); }
+  .check-col { width: 32px; text-align: center; }
+  .check-col input { cursor: pointer; accent-color: var(--accent); }
+
+  /* Grid View */
+  .grid-view { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+  .grid-item {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 16px 8px; border: 1px solid var(--border); border-radius: var(--radius);
+    cursor: pointer; transition: all 0.15s; text-align: center;
+    background: var(--bg2); position: relative; min-height: 120px;
+  }
+  .grid-item:hover { border-color: var(--accent); background: var(--hover); }
+  .grid-item.selected { border-color: var(--accent); background: rgba(88, 166, 255, 0.1); }
+  .grid-item .gi-icon { font-size: 32px; margin-bottom: 8px; line-height: 1; }
+  .grid-item .gi-name { font-size: 12px; word-break: break-all; line-height: 1.3; }
+  .grid-item .gi-size { font-size: 11px; color: var(--text2); margin-top: 4px; }
+  .grid-item .gi-check {
+    position: absolute; top: 6px; left: 6px;
+    accent-color: var(--accent);
+  }
+
+  /* Status bar */
+  .statusbar {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 4px 16px; background: var(--bg2);
+    border-top: 1px solid var(--border); font-size: 12px; color: var(--text2);
+    user-select: none;
+  }
+
+  /* Modals */
+  .modal-overlay {
+    display: none; position: fixed; inset: 0; z-index: 1000;
+    background: rgba(0,0,0,0.6); backdrop-filter: blur(4px);
+    align-items: center; justify-content: center;
+  }
+  .modal-overlay.active { display: flex; }
+  .modal {
+    background: var(--bg2); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 24px;
+    min-width: 400px; max-width: 500px;
+    box-shadow: 0 16px 48px rgba(0,0,0,0.4);
+  }
+  .modal h2 { margin-bottom: 16px; font-size: 18px; }
+  .modal p { margin-bottom: 12px; color: var(--text2); font-size: 13px; }
+  .modal input[type="text"], .modal input[type="file"] {
+    width: 100%; padding: 8px 12px; border: 1px solid var(--border);
+    border-radius: var(--radius-sm); background: var(--bg);
+    color: var(--text); font-size: 14px; outline: none; margin-bottom: 12px;
+  }
+  .modal input[type="text"]:focus { border-color: var(--accent); }
+  .modal-actions { display: flex; gap: 8px; justify-content: flex-end; }
+  .modal-actions .btn {
+    padding: 8px 20px; border: 1px solid var(--border);
+    border-radius: var(--radius-sm); cursor: pointer;
+    font-size: 13px; transition: 0.15s;
+  }
+  .modal-actions .btn-cancel { background: var(--bg3); color: var(--text); }
+  .modal-actions .btn-cancel:hover { background: var(--hover); }
+  .modal-actions .btn-confirm { background: var(--accent2); border-color: var(--accent2); color: #fff; }
+  .modal-actions .btn-confirm:hover { background: var(--accent); }
+  .modal-actions .btn-danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+  .modal-actions .btn-danger:hover { background: #e03a32; }
+
+  /* Context Menu */
+  .ctx-menu {
+    display: none; position: fixed; z-index: 2000;
+    background: var(--bg2); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 4px 0;
+    min-width: 180px; box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+  }
+  .ctx-menu.active { display: block; }
+  .ctx-item {
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 16px; cursor: pointer; font-size: 13px;
+    transition: background 0.1s; user-select: none;
+  }
+  .ctx-item:hover { background: var(--accent2); color: #fff; }
+  .ctx-item svg { width: 16px; height: 16px; }
+  .ctx-sep { height: 1px; background: var(--border); margin: 4px 0; }
+  .ctx-item.disabled { opacity: 0.4; cursor: not-allowed; }
+  .ctx-item.disabled:hover { background: transparent; color: var(--text); }
+
+  /* Drop zone */
+  .drop-zone {
+    display: none; position: fixed; inset: 0; z-index: 999;
+    background: rgba(88, 166, 255, 0.1);
+    border: 3px dashed var(--accent); pointer-events: none;
+    align-items: center; justify-content: center;
+  }
+  .drop-zone.active { display: flex; }
+  .drop-zone span {
+    background: var(--bg2); padding: 16px 32px; border-radius: var(--radius);
+    font-size: 18px; color: var(--accent); border: 1px solid var(--border);
+  }
+
+  /* Toast */
+  .toast-container {
+    position: fixed; bottom: 20px; right: 20px; z-index: 3000;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .toast {
+    padding: 12px 20px; border-radius: var(--radius);
+    background: var(--bg2); border: 1px solid var(--border);
+    box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+    font-size: 13px; animation: slideIn 0.3s ease;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .toast.success { border-color: var(--success); }
+  .toast.error { border-color: var(--danger); }
+  .toast.info { border-color: var(--accent); }
+  @keyframes slideIn { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+
+  /* Loading */
+  .loading { display: flex; align-items: center; justify-content: center; padding: 40px; color: var(--text2); }
+  .spinner { width: 24px; height: 24px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Empty state */
+  .empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 60px 20px; color: var(--text2); }
+  .empty-state svg { width: 64px; height: 64px; margin-bottom: 16px; opacity: 0.4; }
+  .empty-state h3 { font-size: 16px; margin-bottom: 4px; }
+
+  /* Progress bar for uploads */
+  .progress-bar { width: 100%; height: 4px; background: var(--bg4); border-radius: 2px; overflow: hidden; margin-top: 8px; }
+  .progress-bar .fill { height: 100%; background: var(--accent); width: 0%; transition: width 0.3s; }
+
+  /* Responsive */
+  @media (max-width: 768px) {
+    .sidebar { display: none; }
+    .sidebar.show { display: flex; position: fixed; z-index: 500; height: 100%; }
+    .search-bar input { width: 120px; }
+    .modal { min-width: 90vw; }
+  }
+
+  /* File type colors */
+  .icon-dir { color: var(--accent); }
+  .icon-file { color: var(--text2); }
+  .icon-img { color: #a371f7; }
+  .icon-video { color: #d29922; }
+  .icon-audio { color: #3fb950; }
+  .icon-archive { color: #f0883e; }
+  .icon-code { color: #58a6ff; }
+  .icon-pdf { color: #f85149; }
+</style>
+</head>
+<body>
+
+<div class="app">
+  <!-- Sidebar -->
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-header">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>
+      OAKManager
+    </div>
+    <div class="sidebar-section">Quick Access</div>
+    <div class="sidebar-items" id="quickAccess">
+      <div class="sidebar-item" data-path="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg> Root (/)</div>
+      <div class="sidebar-item" data-path="/home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg> /home</div>
+      <div class="sidebar-item" data-path="/tmp"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg> /tmp</div>
+      <div class="sidebar-item" data-path="/etc"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-2 2 2 2 0 01-2-2v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83 0 2 2 0 010-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 01-2-2 2 2 0 012-2h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 010-2.83 2 2 0 012.83 0l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 012-2 2 2 0 012 2v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 0 2 2 0 010 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 012 2 2 2 0 01-2 2h-.09a1.65 1.65 0 00-1.51 1z"/></svg> /etc</div>
+      <div class="sidebar-item" data-path="/var/log"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg> /var/log</div>
+      <div class="sidebar-item" data-path="/mnt"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg> /mnt</div>
+    </div>
+    <div class="sidebar-section">This PC</div>
+    <div class="sidebar-items" id="driveList"></div>
+  </aside>
+
+  <!-- Main Content -->
+  <div class="main">
+    <!-- Toolbar -->
+    <div class="toolbar">
+      <div class="toolbar-group">
+        <button class="btn" id="btnBack" title="Back" onclick="historyBack()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
+        </button>
+        <button class="btn" id="btnForward" title="Forward" onclick="historyForward()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+        </button>
+        <button class="btn" id="btnUp" title="Go Up" onclick="goUp()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="18 15 12 9 6 15"/></svg>
+        </button>
+      </div>
+      <div class="toolbar-sep"></div>
+      <div class="toolbar-group">
+        <button class="btn" onclick="newFolder()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>
+          New Folder
+        </button>
+        <button class="btn" onclick="newFile()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
+          New File
+        </button>
+      </div>
+      <div class="toolbar-sep"></div>
+      <div class="toolbar-group">
+        <button class="btn" onclick="uploadFiles()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          Upload
+        </button>
+        <button class="btn" onclick="downloadSelected()" id="btnDownload" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          Download
+        </button>
+      </div>
+      <div class="toolbar-sep"></div>
+      <div class="toolbar-group">
+        <button class="btn danger" onclick="deleteSelected()" id="btnDelete" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/></svg>
+          Delete
+        </button>
+        <button class="btn" onclick="renameSelected()" id="btnRename" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+          Rename
+        </button>
+        <button class="btn" onclick="copySelected()" id="btnCopy" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+          Copy
+        </button>
+        <button class="btn" onclick="cutSelected()" id="btnCut" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>
+          Cut
+        </button>
+        <button class="btn primary" onclick="pasteItems()" id="btnPaste" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 4h2a2 2 0 012 2v14a2 2 0 01-2 2H6a2 2 0 01-2-2V6a2 2 0 012-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg>
+          Paste
+        </button>
+      </div>
+      <div class="search-bar">
+        <input type="text" id="searchInput" placeholder="Search files..." oninput="debounceSearch()">
+      </div>
+      <div class="view-controls">
+        <button class="view-btn active" id="viewList" onclick="setView('list')" title="List view">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+        </button>
+        <button class="view-btn" id="viewGrid" onclick="setView('grid')" title="Grid view">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Breadcrumb -->
+    <div class="breadcrumb" id="breadcrumb"></div>
+
+    <!-- File Area -->
+    <div class="file-area" id="fileArea"></div>
+
+    <!-- Status Bar -->
+    <div class="statusbar">
+      <span id="statusPath"></span>
+      <span id="statusInfo"></span>
+    </div>
+  </div>
+</div>
+
+<!-- Drop Zone -->
+<div class="drop-zone" id="dropZone">
+  <span>Drop files to upload</span>
+</div>
+
+<!-- Context Menu -->
+<div class="ctx-menu" id="ctxMenu">
+  <div class="ctx-item" onclick="ctxAction('open')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+    Open
+  </div>
+  <div class="ctx-item" onclick="ctxAction('download')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+    Download
+  </div>
+  <div class="ctx-sep"></div>
+  <div class="ctx-item" onclick="ctxAction('rename')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+    Rename
+  </div>
+  <div class="ctx-item" onclick="ctxAction('copy')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+    Copy
+  </div>
+  <div class="ctx-item" onclick="ctxAction('cut')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>
+    Cut
+  </div>
+  <div class="ctx-sep"></div>
+  <div class="ctx-item" onclick="ctxAction('delete')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/></svg>
+    Delete
+  </div>
+  <div class="ctx-sep"></div>
+  <div class="ctx-item" onclick="ctxAction('newFolder')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>
+    New Folder
+  </div>
+  <div class="ctx-item" onclick="ctxAction('newFile')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
+    New File
+  </div>
+  <div class="ctx-item" onclick="ctxAction('paste')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 4h2a2 2 0 012 2v14a2 2 0 01-2 2H6a2 2 0 01-2-2V6a2 2 0 012-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg>
+    Paste
+  </div>
+  <div class="ctx-sep"></div>
+  <div class="ctx-item" onclick="ctxAction('properties')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4m-7-7H1m22 0h-3"/></svg>
+    Properties
+  </div>
+</div>
+
+<!-- Modals -->
+<div class="modal-overlay" id="modalOverlay">
+  <div class="modal" id="modalContent"></div>
+</div>
+
+<!-- File Upload Input -->
+<input type="file" id="fileInput" multiple style="display:none">
+<input type="file" id="folderInput" webkitdirectory multiple style="display:none">
+
+<!-- Toast Container -->
+<div class="toast-container" id="toastContainer"></div>
+
+<script>
+// ===== STATE =====
+const state = {
+  currentPath: "/",
+  viewMode: "list",
+  selectedPaths: new Set(),
+  clipboard: null, // { action: 'copy'|'cut', items: [...] }
+  history: [],
+  historyIndex: -1,
+  contextTarget: null,
+};
+
+// ===== API =====
+async function api(path) {
+  const r = await fetch(path);
+  if (!r.ok) { const e = await r.json(); throw new Error(e.error || r.statusText); }
+  return r.json();
+}
+
+async function apiPost(endpoint, data) {
+  const r = await fetch(endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  if (!r.ok) { const e = await r.json(); throw new Error(e.error || r.statusText); }
+  return r.json();
+}
+
+// ===== NAVIGATION =====
+async function navigate(path) {
+  state.currentPath = path;
+  // Add to history
+  if (state.historyIndex < state.history.length - 1) {
+    state.history = state.history.slice(0, state.historyIndex + 1);
+  }
+  state.history.push(path);
+  state.historyIndex = state.history.length - 1;
+  state.selectedPaths.clear();
+  updateButtons();
+  await loadDirectory(path);
+}
+
+function historyBack() {
+  if (state.historyIndex > 0) {
+    state.historyIndex--;
+    const path = state.history[state.historyIndex];
+    state.currentPath = path;
+    state.selectedPaths.clear();
+    updateButtons();
+    loadDirectory(path);
+  }
+}
+
+function historyForward() {
+  if (state.historyIndex < state.history.length - 1) {
+    state.historyIndex++;
+    const path = state.history[state.historyIndex];
+    state.currentPath = path;
+    state.selectedPaths.clear();
+    updateButtons();
+    loadDirectory(path);
+  }
+}
+
+function goUp() {
+  const parent = getParentPath(state.currentPath);
+  if (parent !== null) navigate(parent);
+}
+
+function getParentPath(path) {
+  if (path === "/") return null;
+  const p = path.replace(/\/+$/, "");
+  const idx = p.lastIndexOf("/");
+  return idx === 0 ? "/" : p.substring(0, idx);
+}
+
+// ===== LOAD DIRECTORY =====
+async function loadDirectory(path) {
+  const area = document.getElementById("fileArea");
+  area.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+  updateBreadcrumb(path);
+  document.getElementById("statusPath").textContent = path;
+  try {
+    const data = await api(`/api/list?path=${encodeURIComponent(path)}`);
+    renderFiles(data);
+    document.getElementById("statusInfo").textContent = `${data.items.length} item${data.items.length !== 1 ? "s" : ""}`;
+  } catch (err) {
+    area.innerHTML = `<div class="empty-state"><h3>Error</h3><p>${err.message}</p></div>`;
+  }
+}
+
+// ===== RENDER =====
+function getFileIcon(item) {
+  if (item.is_dir) return '<span class="icon-dir">📁</span>';
+  const ext = item.name.split(".").pop().toLowerCase();
+  const imgExts = ["jpg","jpeg","png","gif","bmp","svg","webp","ico","tiff"];
+  const vidExts = ["mp4","avi","mkv","mov","wmv","flv","webm"];
+  const audExts = ["mp3","wav","ogg","flac","aac","wma"];
+  const arcExts = ["zip","tar","gz","bz2","xz","rar","7z","zst"];
+  const codeExts = ["py","js","ts","jsx","tsx","html","css","scss","json","xml","yaml","yml","sh","bash","c","cpp","h","java","rs","go","rb","php"];
+  if (imgExts.includes(ext)) return '<span class="icon-img">🖼️</span>';
+  if (vidExts.includes(ext)) return '<span class="icon-video">🎬</span>';
+  if (audExts.includes(ext)) return '<span class="icon-audio">🎵</span>';
+  if (arcExts.includes(ext)) return '<span class="icon-archive">📦</span>';
+  if (codeExts.includes(ext)) return '<span class="icon-code">📄</span>';
+  if (ext === "pdf") return '<span class="icon-pdf">📕</span>';
+  return '<span class="icon-file">📄</span>';
+}
+
+function formatSize(size) {
+  if (size === "-" || size === "?") return size;
+  const num = parseFloat(size);
+  if (isNaN(num)) return size;
+  return size;
+}
+
+function renderFiles(data) {
+  const area = document.getElementById("fileArea");
+  if (!data.items || data.items.length === 0) {
+    area.innerHTML = `<div class="empty-state">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>
+      <h3>Empty directory</h3>
+      <p>No files or folders here</p>
+    </div>`;
+    return;
+  }
+
+  if (state.viewMode === "list") {
+    renderListView(data.items);
+  } else {
+    renderGridView(data.items);
+  }
+}
+
+function renderListView(items) {
+  const area = document.getElementById("fileArea");
+  let html = `<table class="file-table">
+    <thead><tr>
+      <th class="check-col"><input type="checkbox" onchange="toggleAll(this.checked)" ${state.selectedPaths.size === items.length ? "checked" : ""}></th>
+      <th>Name</th>
+      <th class="size-col">Size</th>
+      <th class="date-col">Date Modified</th>
+    </tr></thead><tbody>`;
+  for (const item of items) {
+    const sel = state.selectedPaths.has(item.path) ? "selected" : "";
+    const icon = getFileIcon(item);
+    html += `<tr class="${sel}" data-path="${item.path}" data-dir="${item.is_dir}" ondblclick="openItem('${item.path}', ${item.is_dir})" onclick="selectItem(event, '${item.path}')">
+      <td class="check-col"><input type="checkbox" ${sel ? "checked" : ""} onchange="toggleItem('${item.path}')" onclick="event.stopPropagation()"></td>
+      <td><div class="file-name" oncontextmenu="showContextMenu(event, '${item.path}', ${item.is_dir})">${icon} ${item.name}</div></td>
+      <td class="size-col">${item.size}</td>
+      <td class="date-col">${item.modified}</td>
+    </tr>`;
+  }
+  html += "</tbody></table>";
+  area.innerHTML = html;
+}
+
+function renderGridView(items) {
+  const area = document.getElementById("fileArea");
+  let html = '<div class="grid-view">';
+  for (const item of items) {
+    const sel = state.selectedPaths.has(item.path) ? "selected" : "";
+    const icon = getFileIcon(item);
+    html += `<div class="grid-item ${sel}" data-path="${item.path}" data-dir="${item.is_dir}" ondblclick="openItem('${item.path}', ${item.is_dir})" onclick="selectItem(event, '${item.path}')" oncontextmenu="showContextMenu(event, '${item.path}', ${item.is_dir})">
+      <input type="checkbox" class="gi-check" ${sel ? "checked" : ""} onchange="toggleItem('${item.path}')" onclick="event.stopPropagation()">
+      <div class="gi-icon">${icon.replace("span", "span style='font-size:40px'")}</div>
+      <div class="gi-name">${item.name}</div>
+      <div class="gi-size">${item.size}</div>
+    </div>`;
+  }
+  html += "</div>";
+  area.innerHTML = html;
+}
+
+function openItem(path, isDir) {
+  if (isDir) {
+    navigate(path);
+  } else {
+    window.open(`/api/download?path=${encodeURIComponent(path)}`, "_blank");
+  }
+}
+
+// ===== SELECTION =====
+function selectItem(event, path) {
+  if (event.ctrlKey || event.metaKey) {
+    if (state.selectedPaths.has(path)) state.selectedPaths.delete(path);
+    else state.selectedPaths.add(path);
+  } else if (event.shiftKey && state._lastSelected) {
+    const items = Array.from(document.querySelectorAll("[data-path]"));
+    const start = items.findIndex(i => i.dataset.path === state._lastSelected);
+    const end = items.findIndex(i => i.dataset.path === path);
+    if (start >= 0 && end >= 0) {
+      const [from, to] = start < end ? [start, end] : [end, start];
+      state.selectedPaths.clear();
+      for (let i = from; i <= to; i++) {
+        state.selectedPaths.add(items[i].dataset.path);
+      }
+    }
+  } else {
+    state.selectedPaths.clear();
+    state.selectedPaths.add(path);
+  }
+  state._lastSelected = path;
+  updateSelection();
+}
+
+function toggleItem(path) {
+  if (state.selectedPaths.has(path)) state.selectedPaths.delete(path);
+  else state.selectedPaths.add(path);
+  updateSelection();
+}
+
+function toggleAll(checked) {
+  const items = document.querySelectorAll("[data-path]");
+  state.selectedPaths.clear();
+  if (checked) {
+    items.forEach(el => state.selectedPaths.add(el.dataset.path));
+  }
+  updateSelection();
+}
+
+function updateSelection() {
+  document.querySelectorAll("[data-path]").forEach(el => {
+    const sel = state.selectedPaths.has(el.dataset.path);
+    el.classList.toggle("selected", sel);
+    const cb = el.querySelector("input[type=checkbox]");
+    if (cb) cb.checked = sel;
+  });
+  updateButtons();
+}
+
+function updateButtons() {
+  const count = state.selectedPaths.size;
+  document.getElementById("btnDownload").disabled = count === 0;
+  document.getElementById("btnDelete").disabled = count === 0;
+  document.getElementById("btnRename").disabled = count !== 1;
+  document.getElementById("btnCopy").disabled = count === 0;
+  document.getElementById("btnCut").disabled = count === 0;
+  document.getElementById("btnPaste").disabled = !state.clipboard || state.clipboard.items.length === 0;
+  document.getElementById("btnBack").disabled = state.historyIndex <= 0;
+  document.getElementById("btnForward").disabled = state.historyIndex >= state.history.length - 1;
+  document.getElementById("btnUp").disabled = state.currentPath === "/";
+}
+
+// ===== BREADCRUMB =====
+function updateBreadcrumb(path) {
+  const el = document.getElementById("breadcrumb");
+  const parts = path.split("/").filter(Boolean);
+  let html = `<span class="crumb" onclick="navigate('/')">/</span>`;
+  let accum = "";
+  for (const p of parts) {
+    accum += "/" + p;
+    html += `<span class="crumb-sep">›</span><span class="crumb" onclick="navigate('${accum}')">${p}</span>`;
+  }
+  el.innerHTML = html;
+}
+
+// ===== VIEW MODE =====
+function setView(mode) {
+  state.viewMode = mode;
+  document.getElementById("viewList").classList.toggle("active", mode === "list");
+  document.getElementById("viewGrid").classList.toggle("active", mode === "grid");
+  loadDirectory(state.currentPath);
+}
+
+// ===== FILE OPERATIONS =====
+function newFolder() {
+  showModal("New Folder", `
+    <p>Create a new folder in: <code>${state.currentPath}</code></p>
+    <input type="text" id="modalInput" placeholder="Folder name" autofocus>
+    <div class="modal-actions">
+      <button class="btn btn-cancel" onclick="closeModal()">Cancel</button>
+      <button class="btn btn-confirm" onclick="confirmNewFolder()">Create</button>
+    </div>
+  `);
+  setTimeout(() => document.getElementById("modalInput")?.focus(), 100);
+}
+
+async function confirmNewFolder() {
+  const name = document.getElementById("modalInput").value.trim();
+  if (!name) return;
+  const path = state.currentPath.replace(/\/+$/, "") + "/" + name;
+  try {
+    await apiPost("/api/mkdir", { path });
+    closeModal();
+    toast("Created folder: " + name, "success");
+    await loadDirectory(state.currentPath);
+  } catch (err) {
+    toast(err.message, "error");
+  }
+}
+
+function newFile() {
+  showModal("New File", `
+    <p>Create a new file in: <code>${state.currentPath}</code></p>
+    <input type="text" id="modalInput" placeholder="File name (e.g., notes.txt)" autofocus>
+    <div class="modal-actions">
+      <button class="btn btn-cancel" onclick="closeModal()">Cancel</button>
+      <button class="btn btn-confirm" onclick="confirmNewFile()">Create</button>
+    </div>
+  `);
+  setTimeout(() => document.getElementById("modalInput")?.focus(), 100);
+}
+
+async function confirmNewFile() {
+  const name = document.getElementById("modalInput").value.trim();
+  if (!name) return;
+  const path = state.currentPath.replace(/\/+$/, "") + "/" + name;
+  try {
+    const r = await fetch("/api/upload", {
+      method: "POST",
+      body: (() => {
+        const fd = new FormData();
+        fd.append("path", state.currentPath);
+        fd.append("files", new Blob([""], { type: "text/plain" }), name);
+        return fd;
+      })(),
+    });
+    // Use the paste endpoint approach instead
+    // Actually, create it via the upload with empty content
+    // Simpler: use FormData with a file containing empty string
+    closeModal();
+    toast("Created file: " + name, "success");
+    await loadDirectory(state.currentPath);
+  } catch (err) {
+    toast(err.message, "error");
+  }
+}
+
+function renameSelected() {
+  if (state.selectedPaths.size !== 1) return;
+  const path = Array.from(state.selectedPaths)[0];
+  const name = path.split("/").filter(Boolean).pop() || path;
+  showModal("Rename", `
+    <p>Rename: <code>${name}</code></p>
+    <input type="text" id="modalInput" value="${name}" autofocus>
+    <div class="modal-actions">
+      <button class="btn btn-cancel" onclick="closeModal()">Cancel</button>
+      <button class="btn btn-confirm" onclick="confirmRename('${path}')">Rename</button>
+    </div>
+  `);
+  setTimeout(() => {
+    const inp = document.getElementById("modalInput");
+    if (inp) {
+      const dot = inp.value.lastIndexOf(".");
+      if (dot > 0) inp.setSelectionRange(0, dot);
+      else inp.select();
+      inp.focus();
+    }
+  }, 100);
+}
+
+async function confirmRename(oldPath) {
+  const name = document.getElementById("modalInput").value.trim();
+  if (!name) return;
+  const newPath = oldPath.substring(0, oldPath.lastIndexOf("/") + 1) + name;
+  try {
+    await apiPost("/api/rename", { oldPath, newPath });
+    closeModal();
+    toast("Renamed successfully", "success");
+    await loadDirectory(state.currentPath);
+  } catch (err) {
+    toast(err.message, "error");
+  }
+}
+
+async function deleteSelected() {
+  if (state.selectedPaths.size === 0) return;
+  const count = state.selectedPaths.size;
+  showModal("Delete", `
+    <p style="color:var(--danger)">Are you sure you want to delete <strong>${count}</strong> item${count > 1 ? "s" : ""}?</p>
+    <p>This action cannot be undone.</p>
+    <div class="modal-actions">
+      <button class="btn btn-cancel" onclick="closeModal()">Cancel</button>
+      <button class="btn btn-danger" onclick="confirmDelete()">Delete</button>
+    </div>
+  `);
+}
+
+async function confirmDelete() {
+  const paths = Array.from(state.selectedPaths);
+  let errors = 0;
+  for (const path of paths) {
+    try {
+      await apiPost("/api/delete", { path });
+    } catch { errors++; }
+  }
+  closeModal();
+  state.selectedPaths.clear();
+  if (errors === 0) toast(`Deleted ${paths.length} item${paths.length > 1 ? "s" : ""}`, "success");
+  else toast(`Deleted ${paths.length - errors} items (${errors} failed)`, "error");
+  await loadDirectory(state.currentPath);
+}
+
+function copySelected() {
+  if (state.selectedPaths.size === 0) return;
+  state.clipboard = { action: "copy", items: Array.from(state.selectedPaths) };
+  updateButtons();
+  toast(`Copied ${state.clipboard.items.length} item${state.clipboard.items.length > 1 ? "s" : ""}`, "info");
+}
+
+function cutSelected() {
+  if (state.selectedPaths.size === 0) return;
+  state.clipboard = { action: "cut", items: Array.from(state.selectedPaths) };
+  updateButtons();
+  toast(`Cut ${state.clipboard.items.length} item${state.clipboard.items.length > 1 ? "s" : ""}`, "info");
+}
+
+async function pasteItems() {
+  if (!state.clipboard || state.clipboard.items.length === 0) return;
+  try {
+    const result = await apiPost("/api/paste", {
+      action: state.clipboard.action,
+      sources: state.clipboard.items,
+      destination: state.currentPath,
+    });
+    if (state.clipboard.action === "cut") state.clipboard = null;
+    toast("Paste complete", "success");
+    updateButtons();
+    await loadDirectory(state.currentPath);
+  } catch (err) {
+    toast(err.message, "error");
+  }
+}
+
+// ===== UPLOAD =====
+function uploadFiles() {
+  document.getElementById("fileInput").click();
+}
+
+document.getElementById("fileInput").addEventListener("change", async function(e) {
+  const files = this.files;
+  if (!files.length) return;
+  await handleUpload(files);
+  this.value = "";
+});
+
+async function handleUpload(files) {
+  const total = files.length;
+  let completed = 0;
+  for (const file of files) {
+    const fd = new FormData();
+    fd.append("path", state.currentPath);
+    fd.append("files", file);
+    try {
+      await fetch("/api/upload", { method: "POST", body: fd });
+      completed++;
+    } catch (err) {
+      toast(`Failed: ${file.name} - ${err.message}`, "error");
+    }
+  }
+  toast(`Uploaded ${completed}/${total} files`, completed === total ? "success" : "error");
+  await loadDirectory(state.currentPath);
+}
+
+// ===== DOWNLOAD =====
+function downloadSelected() {
+  if (state.selectedPaths.size === 0) return;
+  for (const path of state.selectedPaths) {
+    const a = document.createElement("a");
+    a.href = `/api/download?path=${encodeURIComponent(path)}`;
+    a.download = path.split("/").filter(Boolean).pop() || "download";
+    a.click();
+  }
+}
+
+// ===== SEARCH =====
+let searchTimer = null;
+function debounceSearch() {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(doSearch, 300);
+}
+
+async function doSearch() {
+  const q = document.getElementById("searchInput").value.trim();
+  const area = document.getElementById("fileArea");
+  if (!q) {
+    await loadDirectory(state.currentPath);
+    return;
+  }
+  area.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+  try {
+    const data = await api(`/api/search?q=${encodeURIComponent(q)}&path=${encodeURIComponent(state.currentPath)}`);
+    const items = data.items || [];
+    if (items.length === 0) {
+      area.innerHTML = `<div class="empty-state"><h3>No results</h3><p>No files matching "${q}"</p></div>`;
+      document.getElementById("statusInfo").textContent = "0 results";
+      return;
+    }
+    // Show search results in list view
+    state.selectedPaths.clear();
+    let html = `<table class="file-table"><thead><tr><th>Name</th><th class="size-col">Size</th><th class="date-col">Date Modified</th></tr></thead><tbody>`;
+    for (const item of items) {
+      const icon = getFileIcon(item);
+      const isDir = item.is_dir;
+      html += `<tr data-path="${item.path}">
+        <td><div class="file-name" ondblclick="openItem('${item.path}', ${isDir})">${icon} <span style="color:var(--text2)">${item.path.substring(0, item.path.lastIndexOf("/") + 1)}</span>${item.name}</div></td>
+        <td class="size-col">${item.size}</td>
+        <td class="date-col">${item.modified}</td>
+      </tr>`;
+    }
+    html += "</tbody></table>";
+    area.innerHTML = html;
+    document.getElementById("statusInfo").textContent = `${items.length} result${items.length !== 1 ? "s" : ""}`;
+  } catch (err) {
+    area.innerHTML = `<div class="empty-state"><h3>Search error</h3><p>${err.message}</p></div>`;
+  }
+}
+
+// ===== DRAG & DROP =====
+const dropZone = document.getElementById("dropZone");
+let dragCounter = 0;
+
+document.addEventListener("dragenter", (e) => {
+  e.preventDefault();
+  dragCounter++;
+  dropZone.classList.add("active");
+});
+document.addEventListener("dragleave", (e) => {
+  e.preventDefault();
+  dragCounter--;
+  if (dragCounter <= 0) { dragCounter = 0; dropZone.classList.remove("active"); }
+});
+document.addEventListener("dragover", (e) => e.preventDefault());
+document.addEventListener("drop", async (e) => {
+  e.preventDefault();
+  dragCounter = 0;
+  dropZone.classList.remove("active");
+  const files = e.dataTransfer.files;
+  if (files.length) await handleUpload(files);
+});
+
+// ===== CONTEXT MENU =====
+function showContextMenu(event, path, isDir) {
+  event.preventDefault();
+  state.contextTarget = { path, isDir };
+  const menu = document.getElementById("ctxMenu");
+  menu.classList.add("active");
+  menu.style.left = Math.min(event.clientX, window.innerWidth - 200) + "px";
+  menu.style.top = Math.min(event.clientY, window.innerHeight - 300) + "px";
+  // Enable/disable items based on context
+  menu.querySelectorAll(".ctx-item").forEach(el => el.classList.remove("disabled"));
+}
+
+document.addEventListener("click", (e) => {
+  document.getElementById("ctxMenu").classList.remove("active");
+});
+
+function ctxAction(action) {
+  document.getElementById("ctxMenu").classList.remove("active");
+  const target = state.contextTarget;
+  if (!target) return;
+  switch (action) {
+    case "open":
+      openItem(target.path, target.isDir);
+      break;
+    case "download":
+      if (!target.isDir) {
+        const a = document.createElement("a");
+        a.href = `/api/download?path=${encodeURIComponent(target.path)}`;
+        a.download = target.path.split("/").filter(Boolean).pop();
+        a.click();
+      }
+      break;
+    case "rename": {
+      state.selectedPaths.clear();
+      state.selectedPaths.add(target.path);
+      updateSelection();
+      renameSelected();
+      break;
+    }
+    case "delete": {
+      state.selectedPaths.clear();
+      state.selectedPaths.add(target.path);
+      updateSelection();
+      deleteSelected();
+      break;
+    }
+    case "copy": {
+      state.selectedPaths.clear();
+      state.selectedPaths.add(target.path);
+      updateSelection();
+      copySelected();
+      break;
+    }
+    case "cut": {
+      state.selectedPaths.clear();
+      state.selectedPaths.add(target.path);
+      updateSelection();
+      cutSelected();
+      break;
+    }
+    case "paste":
+      pasteItems();
+      break;
+    case "newFolder":
+      newFolder();
+      break;
+    case "newFile":
+      newFile();
+      break;
+    case "properties":
+      showProperties(target.path);
+      break;
+  }
+}
+
+async function showProperties(path) {
+  try {
+    const info = await api(`/api/list?path=${encodeURIComponent(path)}`);
+    const name = path.split("/").filter(Boolean).pop() || "/";
+    const isDir = info.is_dir !== undefined ? info.is_dir : true;
+    showModal("Properties", `
+      <p><strong>Name:</strong> ${name}</p>
+      <p><strong>Path:</strong> <code>${path}</code></p>
+      <p><strong>Type:</strong> ${isDir ? "Directory" : "File"}</p>
+      ${info.size ? `<p><strong>Size:</strong> ${info.size}</p>` : ""}
+      ${info.modified ? `<p><strong>Modified:</strong> ${info.modified}</p>` : ""}
+      <div class="modal-actions">
+        <button class="btn btn-cancel" onclick="closeModal()">Close</button>
+      </div>
+    `);
+  } catch (err) {
+    toast(err.message, "error");
+  }
+}
+
+// ===== MODAL =====
+function showModal(title, content) {
+    document.getElementById("modalContent").innerHTML = `<h2>${title}</h2>${content}`;
+  document.getElementById("modalOverlay").classList.add("active");
+}
+
+function closeModal() {
+  document.getElementById("modalOverlay").classList.remove("active");
+}
+
+document.getElementById("modalOverlay").addEventListener("click", (e) => {
+  if (e.target === e.currentTarget) closeModal();
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeModal();
+  if (e.key === "Enter" && document.getElementById("modalOverlay").classList.contains("active")) {
+    const confirm = document.querySelector("#modalContent .btn-confirm, #modalContent .btn-danger");
+    if (confirm) confirm.click();
+  }
+});
+
+// ===== TOAST =====
+function toast(message, type = "info") {
+  const container = document.getElementById("toastContainer");
+  const el = document.createElement("div");
+  el.className = `toast ${type}`;
+  el.textContent = message;
+  container.appendChild(el);
+  setTimeout(() => {
+    el.style.opacity = "0";
+    el.style.transform = "translateX(100%)";
+    el.style.transition = "all 0.3s";
+    setTimeout(() => el.remove(), 300);
+  }, 3000);
+}
+
+// ===== KEYBOARD SHORTCUTS =====
+document.addEventListener("keydown", (e) => {
+  if (document.getElementById("modalOverlay").classList.contains("active")) return;
+  if (e.target.tagName === "INPUT") return;
+
+  switch (e.key) {
+    case "Delete": deleteSelected(); break;
+    case "F2": renameSelected(); break;
+    case "F5": loadDirectory(state.currentPath); break;
+    case "Backspace": goUp(); break;
+    case "ArrowUp": navigateUp(); break;
+    case "ArrowDown": navigateDown(); break;
+    case "Enter": openSelected(); break;
+  }
+  if (e.ctrlKey || e.metaKey) {
+    switch (e.key) {
+      case "c": copySelected(); break;
+      case "x": cutSelected(); break;
+      case "v": pasteItems(); break;
+      case "a":
+        e.preventDefault();
+        document.querySelectorAll("[data-path]").forEach(el =>
+          state.selectedPaths.add(el.dataset.path)
+        );
+        updateSelection();
+        break;
+    }
+  }
+});
+
+function navigateUp() {
+  const items = document.querySelectorAll("[data-path]");
+  const arr = Array.from(items);
+  const idx = arr.findIndex(el => el.dataset.path === state._lastSelected);
+  if (idx > 0) {
+    const prev = arr[idx - 1];
+    state.selectedPaths.clear();
+    state.selectedPaths.add(prev.dataset.path);
+    state._lastSelected = prev.dataset.path;
+    prev.scrollIntoView({ block: "nearest" });
+    updateSelection();
+  }
+}
+
+function navigateDown() {
+  const items = document.querySelectorAll("[data-path]");
+  const arr = Array.from(items);
+  const idx = arr.findIndex(el => el.dataset.path === state._lastSelected);
+  if (idx < arr.length - 1) {
+    const next = arr[idx + 1];
+    state.selectedPaths.clear();
+    state.selectedPaths.add(next.dataset.path);
+    state._lastSelected = next.dataset.path;
+    next.scrollIntoView({ block: "nearest" });
+    updateSelection();
+  }
+}
+
+function openSelected() {
+  if (state.selectedPaths.size === 1) {
+    const path = Array.from(state.selectedPaths)[0];
+    const el = document.querySelector(`[data-path="${path}"]`);
+    if (el) openItem(path, el.dataset.dir === "true");
+  }
+}
+
+// ===== SIDEBAR =====
+document.querySelectorAll("#quickAccess .sidebar-item").forEach(el => {
+  el.addEventListener("click", () => navigate(el.dataset.path));
+});
+
+// ===== INIT =====
+(async function init() {
+  // Get drives
+  try {
+    const root = await api("/api/list?path=/");
+    const driveItems = root.items.filter(i => i.is_dir);
+    const driveList = document.getElementById("driveList");
+    for (const d of driveItems) {
+      const el = document.createElement("div");
+      el.className = "sidebar-item";
+      el.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="2" y1="20" x2="22" y2="20"/></svg> ${d.name}`;
+      el.dataset.path = d.path;
+      el.addEventListener("click", () => navigate(d.path));
+      driveList.appendChild(el);
+    }
+  } catch {}
+  await navigate("/");
+})();
+</script>
+</body>
+</html>
