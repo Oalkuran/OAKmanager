@@ -275,6 +275,8 @@
   .toast.success { border-color: var(--success); }
   .toast.error { border-color: var(--danger); }
   .toast.info { border-color: var(--accent); }
+  .progress-toast { min-width: 320px; flex-direction: column; align-items: stretch; }
+  .progress-toast .progress-text { margin-bottom: 4px; }
   @keyframes slideIn { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
 
   /* Loading */
@@ -363,6 +365,10 @@
         <button class="btn" onclick="uploadFiles()">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
           Upload
+        </button>
+        <button class="btn" onclick="downloadFromUrl()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+          From URL
         </button>
         <button class="btn" onclick="downloadSelected()" id="btnDownload" disabled>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
@@ -938,6 +944,105 @@ async function handleUpload(files) {
   }
   toast(`Uploaded ${completed}/${total} files`, completed === total ? "success" : "error");
   await loadDirectory(state.currentPath);
+}
+
+// ===== DOWNLOAD FROM URL =====
+function downloadFromUrl() {
+  showModal("Download from URL", `
+    <p>Save a file from the web to: <code>${state.currentPath}</code></p>
+    <input type="text" id="modalUrlInput" placeholder="https://huggingface.co/org/model/resolve/main/file.gguf" autofocus>
+    <input type="text" id="modalFilenameInput" placeholder="Filename (optional)">
+    <input type="text" id="modalTokenInput" placeholder="Hugging Face token (optional, for gated models)">
+    <div class="modal-actions">
+      <button class="btn btn-cancel" onclick="closeModal()">Cancel</button>
+      <button class="btn btn-confirm" onclick="confirmDownloadFromUrl()">Download</button>
+    </div>
+  `);
+  setTimeout(() => document.getElementById("modalUrlInput")?.focus(), 100);
+}
+
+function formatBytes(bytes) {
+  if (!bytes && bytes !== 0) return "?";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let size = bytes;
+  for (const unit of units) {
+    if (size < 1024) return `${size.toFixed(1)} ${unit}`;
+    size /= 1024;
+  }
+  return `${size.toFixed(1)} PB`;
+}
+
+function showProgressToast(message) {
+  const container = document.getElementById("toastContainer");
+  const el = document.createElement("div");
+  el.className = "toast info progress-toast";
+  el.innerHTML = `<span class="progress-text">${message}</span><div class="progress-bar"><div class="fill"></div></div>`;
+  container.appendChild(el);
+  return el;
+}
+
+function updateProgressToast(el, status) {
+  const text = el.querySelector(".progress-text");
+  const fill = el.querySelector(".progress-bar .fill");
+  const name = status.filename || "download";
+  if (status.total_bytes) {
+    const pct = Math.min(100, (status.bytes_downloaded / status.total_bytes) * 100);
+    text.textContent = `Downloading ${name}: ${formatBytes(status.bytes_downloaded)} / ${formatBytes(status.total_bytes)} (${pct.toFixed(0)}%)`;
+    fill.style.width = `${pct}%`;
+  } else {
+    text.textContent = `Downloading ${name}: ${formatBytes(status.bytes_downloaded)}...`;
+    fill.style.width = "100%";
+    fill.style.opacity = "0.35";
+  }
+}
+
+function removeProgressToast(el) {
+  if (el && el.parentNode) el.remove();
+}
+
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+async function pollDownloadJob(jobId, progressEl) {
+  while (true) {
+    const status = await api(`/api/download-status?job_id=${encodeURIComponent(jobId)}`);
+    if (status.status === "pending" || status.status === "running") {
+      updateProgressToast(progressEl, status);
+      await sleep(1000);
+      continue;
+    }
+    removeProgressToast(progressEl);
+    if (status.status === "completed") {
+      toast(`Saved: ${status.filename}`, "success");
+      await loadDirectory(state.currentPath);
+      return;
+    }
+    toast(status.error || "Download failed", "error");
+    return;
+  }
+}
+
+async function confirmDownloadFromUrl() {
+  const url = document.getElementById("modalUrlInput").value.trim();
+  const filename = document.getElementById("modalFilenameInput").value.trim();
+  const token = document.getElementById("modalTokenInput").value.trim();
+  if (!url) {
+    toast("URL is required", "error");
+    return;
+  }
+  closeModal();
+  const progressEl = showProgressToast("Starting download...");
+  try {
+    const data = { url, destination: state.currentPath };
+    if (filename) data.filename = filename;
+    if (token) data.token = token;
+    const result = await apiPost("/api/download-url", data);
+    await pollDownloadJob(result.job_id, progressEl);
+  } catch (err) {
+    removeProgressToast(progressEl);
+    toast(err.message, "error");
+  }
 }
 
 // ===== DOWNLOAD =====

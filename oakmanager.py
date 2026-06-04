@@ -6,13 +6,22 @@ import json
 import shutil
 import mimetypes
 import urllib.parse
+import urllib.request
+import urllib.error
+import ipaddress
+import socket
+import threading
+import uuid
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from datetime import datetime
 
 HOST = "0.0.0.0"
-PORT = 8765
+PORT = 8766
 ROOT_DIR = "/"
 FRONTEND_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "frontend.html")
+
+DOWNLOAD_JOBS = {}
+DOWNLOAD_JOBS_LOCK = threading.Lock()
 
 
 class OAKHandler(BaseHTTPRequestHandler):
@@ -84,8 +93,11 @@ class OAKHandler(BaseHTTPRequestHandler):
 
     def _handle_api_get(self):
         try:
+            if self.path.startswith("/api/download-status"):
+                self._handle_download_status()
+                return
             path = self._get_path()
-            if self.path.startswith("/api/download"):
+            if self.path.startswith("/api/download?"):
                 self._handle_download(path)
                 return
             if self.path.startswith("/api/search"):
@@ -212,6 +224,8 @@ class OAKHandler(BaseHTTPRequestHandler):
                 self._handle_upload()
             elif self.path == "/api/paste":
                 self._handle_paste()
+            elif self.path == "/api/download-url":
+                self._handle_download_url()
             else:
                 self._send_error("Unknown endpoint", 404)
         except Exception as e:
@@ -359,6 +373,169 @@ class OAKHandler(BaseHTTPRequestHandler):
             except Exception as e:
                 results.append({"src": src, "dst": dst, "success": False, "error": str(e)})
         self._send_json({"success": True, "results": results})
+
+    def _validate_remote_url(self, url):
+        parsed = urllib.parse.urlparse(url)
+        if parsed.scheme not in ("http", "https"):
+            raise ValueError("Only http and https URLs are allowed")
+        if not parsed.hostname:
+            raise ValueError("Invalid URL")
+        host = parsed.hostname.lower()
+        if host in ("localhost", "127.0.0.1", "::1", "0.0.0.0"):
+            raise ValueError("Local addresses are not allowed")
+        try:
+            addr = ipaddress.ip_address(host)
+            if addr.is_private or addr.is_loopback or addr.is_link_local or addr.is_reserved:
+                raise ValueError("Private or reserved addresses are not allowed")
+        except ValueError as e:
+            if "does not appear to be an IPv4 or IPv6 address" not in str(e):
+                raise
+            for info in socket.getaddrinfo(host, None):
+                addr = ipaddress.ip_address(info[4][0])
+                if addr.is_private or addr.is_loopback or addr.is_link_local or addr.is_reserved:
+                    raise ValueError("Private or reserved addresses are not allowed")
+
+    def _filename_from_content_disposition(self, header):
+        if not header:
+            return None
+        for part in header.split(";"):
+            part = part.strip()
+            if part.lower().startswith("filename*="):
+                value = part.split("=", 1)[1].strip().strip('"')
+                if "''" in value:
+                    value = value.split("''", 1)[1]
+                return os.path.basename(urllib.parse.unquote(value))
+            if part.lower().startswith("filename="):
+                value = part.split("=", 1)[1].strip().strip('"')
+                return os.path.basename(value)
+        return None
+
+    def _unique_dest_path(self, dest_dir, filename):
+        dest = os.path.join(dest_dir, filename)
+        if not os.path.exists(dest):
+            return dest
+        base, ext = os.path.splitext(filename)
+        idx = 1
+        while os.path.exists(os.path.join(dest_dir, f"{base} ({idx}){ext}")):
+            idx += 1
+        return os.path.join(dest_dir, f"{base} ({idx}){ext}")
+
+    def _normalize_url(self, url):
+        parsed = urllib.parse.urlparse(url)
+        if "huggingface.co" in parsed.netloc and "/blob/" in parsed.path:
+            path = parsed.path.replace("/blob/", "/resolve/", 1)
+            return urllib.parse.urlunparse(parsed._replace(path=path))
+        return url
+
+    def _update_job(self, job_id, **fields):
+        with DOWNLOAD_JOBS_LOCK:
+            if job_id in DOWNLOAD_JOBS:
+                DOWNLOAD_JOBS[job_id].update(fields)
+
+    def _run_download_job(self, job_id, url, dest_dir, filename, token=None):
+        dest = None
+        try:
+            self._update_job(job_id, status="running")
+            url = self._normalize_url(url)
+            self._validate_remote_url(url)
+            headers = {"User-Agent": "OAKManager/1.0"}
+            if token:
+                headers["Authorization"] = f"Bearer {token}"
+            req = urllib.request.Request(url, headers=headers)
+            print(f"[OAKManager] Download started: {url} -> {dest_dir}")
+            with urllib.request.urlopen(req, timeout=60) as response:
+                total = response.headers.get("Content-Length")
+                total_bytes = int(total) if total else None
+                self._update_job(job_id, total_bytes=total_bytes)
+
+                if not filename:
+                    filename = self._filename_from_content_disposition(
+                        response.headers.get("Content-Disposition")
+                    )
+                if not filename:
+                    filename = os.path.basename(urllib.parse.unquote(urllib.parse.urlparse(url).path))
+                if not filename or filename in (".", "/"):
+                    filename = "download"
+
+                dest = self._unique_dest_path(dest_dir, filename)
+                self._update_job(job_id, filename=os.path.basename(dest), path=dest)
+                downloaded = 0
+                with open(dest, "wb") as f:
+                    while True:
+                        chunk = response.read(1024 * 64)
+                        if not chunk:
+                            break
+                        f.write(chunk)
+                        downloaded += len(chunk)
+                        self._update_job(job_id, bytes_downloaded=downloaded)
+
+            print(f"[OAKManager] Download complete: {dest} ({downloaded} bytes)")
+            self._update_job(job_id, status="completed", bytes_downloaded=downloaded)
+        except Exception as e:
+            print(f"[OAKManager] Download failed: {url} ({e})")
+            if dest and os.path.exists(dest):
+                try:
+                    os.remove(dest)
+                except OSError:
+                    pass
+            self._update_job(job_id, status="failed", error=str(e))
+
+    def _handle_download_status(self):
+        query = urllib.parse.urlparse(self.path).query
+        params = urllib.parse.parse_qs(query)
+        job_id = params.get("job_id", [""])[0]
+        if not job_id:
+            self._send_error("job_id required")
+            return
+        with DOWNLOAD_JOBS_LOCK:
+            job = DOWNLOAD_JOBS.get(job_id)
+        if not job:
+            self._send_error("Download job not found", 404)
+            return
+        self._send_json(dict(job))
+
+    def _handle_download_url(self):
+        data = self._get_json_body()
+        url = data.get("url", "").strip()
+        dest_dir = data.get("destination", "").strip()
+        filename = data.get("filename", "").strip()
+        token = data.get("token", "").strip()
+
+        if not url or not dest_dir:
+            self._send_error("url and destination required")
+            return
+        if not os.path.isdir(dest_dir):
+            self._send_error("Destination directory not found", 404)
+            return
+
+        try:
+            url = self._normalize_url(url)
+            self._validate_remote_url(url)
+        except ValueError as e:
+            self._send_error(str(e))
+            return
+
+        job_id = str(uuid.uuid4())
+        with DOWNLOAD_JOBS_LOCK:
+            DOWNLOAD_JOBS[job_id] = {
+                "id": job_id,
+                "status": "pending",
+                "url": url,
+                "destination": dest_dir,
+                "filename": filename or None,
+                "path": None,
+                "bytes_downloaded": 0,
+                "total_bytes": None,
+                "error": None,
+            }
+
+        thread = threading.Thread(
+            target=self._run_download_job,
+            args=(job_id, url, dest_dir, filename, token or None),
+            daemon=True,
+        )
+        thread.start()
+        self._send_json({"success": True, "job_id": job_id})
 
     def log_message(self, format, *args):
         print(f"[OAKManager] {args[0]}" if args else "")
