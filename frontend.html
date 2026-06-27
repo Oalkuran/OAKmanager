@@ -4,9 +4,15 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>OAKManager</title>
+<script>
+(function () {
+  var theme = localStorage.getItem("oakmanager_color_scheme") || "dark";
+  document.documentElement.setAttribute("data-theme", theme);
+})();
+</script>
 <style>
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-  :root {
+  :root, [data-theme="dark"] {
     --bg: #0d1117;
     --bg2: #161b22;
     --bg3: #21262d;
@@ -20,9 +26,86 @@
     --success: #3fb950;
     --warning: #d29922;
     --danger: #f85149;
+    --accent-bg: rgba(88, 166, 255, 0.1);
+    --overlay: rgba(0, 0, 0, 0.6);
+    --shadow: rgba(0, 0, 0, 0.4);
     --radius: 8px;
     --radius-sm: 4px;
   }
+  [data-theme="light"] {
+    --bg: #ffffff;
+    --bg2: #f6f8fa;
+    --bg3: #eaeef2;
+    --bg4: #d0d7de;
+    --border: #d0d7de;
+    --text: #1f2328;
+    --text2: #656d76;
+    --accent: #0969da;
+    --accent2: #0550ae;
+    --hover: #eef1f5;
+    --success: #1a7f37;
+    --warning: #9a6700;
+    --danger: #cf222e;
+    --accent-bg: rgba(9, 105, 218, 0.1);
+    --overlay: rgba(0, 0, 0, 0.45);
+    --shadow: rgba(0, 0, 0, 0.15);
+  }
+  [data-theme="midnight"] {
+    --bg: #0a0e17;
+    --bg2: #111827;
+    --bg3: #1a2234;
+    --bg4: #243049;
+    --border: #2d3a52;
+    --text: #e2e8f0;
+    --text2: #94a3b8;
+    --accent: #818cf8;
+    --accent2: #6366f1;
+    --hover: #151c2c;
+    --success: #34d399;
+    --warning: #fbbf24;
+    --danger: #f87171;
+    --accent-bg: rgba(129, 140, 248, 0.12);
+    --overlay: rgba(0, 0, 0, 0.65);
+    --shadow: rgba(0, 0, 0, 0.45);
+  }
+  [data-theme="ocean"] {
+    --bg: #0b1419;
+    --bg2: #152028;
+    --bg3: #1e2d38;
+    --bg4: #2a404f;
+    --border: #2a404f;
+    --text: #e8f4f8;
+    --text2: #8ba3b0;
+    --accent: #22d3ee;
+    --accent2: #0891b2;
+    --hover: #122028;
+    --success: #2dd4bf;
+    --warning: #fbbf24;
+    --danger: #fb7185;
+    --accent-bg: rgba(34, 211, 238, 0.1);
+    --overlay: rgba(0, 0, 0, 0.6);
+    --shadow: rgba(0, 0, 0, 0.4);
+  }
+  [data-theme="forest"] {
+    --bg: #0f1410;
+    --bg2: #161d18;
+    --bg3: #1f2a22;
+    --bg4: #2d3b30;
+    --border: #2d3b30;
+    --text: #e4ede6;
+    --text2: #8fa898;
+    --accent: #4ade80;
+    --accent2: #16a34a;
+    --hover: #1a231c;
+    --success: #4ade80;
+    --warning: #facc15;
+    --danger: #f87171;
+    --accent-bg: rgba(74, 222, 128, 0.1);
+    --overlay: rgba(0, 0, 0, 0.6);
+    --shadow: rgba(0, 0, 0, 0.4);
+  }
+  html[data-theme="light"] { color-scheme: light; }
+  html:not([data-theme="light"]) { color-scheme: dark; }
   html, body { height: 100%; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans', Ubuntu, sans-serif; background: var(--bg); color: var(--text); font-size: 14px; overflow: hidden; }
   a { color: var(--accent); text-decoration: none; }
   a:hover { text-decoration: underline; }
@@ -159,7 +242,7 @@
   }
   .file-table tr { transition: background 0.1s; }
   .file-table tr:hover { background: var(--hover); }
-  .file-table tr.selected { background: rgba(88, 166, 255, 0.1); }
+  .file-table tr.selected { background: var(--accent-bg); }
   .file-table .file-icon { width: 20px; text-align: center; margin-right: 8px; display: inline-block; }
   .file-table .file-name { cursor: pointer; display: flex; align-items: center; gap: 4px; }
   .file-table .file-name:hover { color: var(--accent); }
@@ -177,7 +260,7 @@
     background: var(--bg2); position: relative; min-height: 120px;
   }
   .grid-item:hover { border-color: var(--accent); background: var(--hover); }
-  .grid-item.selected { border-color: var(--accent); background: rgba(88, 166, 255, 0.1); }
+  .grid-item.selected { border-color: var(--accent); background: var(--accent-bg); }
   .grid-item .gi-icon { font-size: 32px; margin-bottom: 8px; line-height: 1; }
   .grid-item .gi-name { font-size: 12px; word-break: break-all; line-height: 1.3; }
   .grid-item .gi-size { font-size: 11px; color: var(--text2); margin-top: 4px; }
@@ -197,7 +280,7 @@
   /* Modals */
   .modal-overlay {
     display: none; position: fixed; inset: 0; z-index: 1000;
-    background: rgba(0,0,0,0.6); backdrop-filter: blur(4px);
+    background: var(--overlay); backdrop-filter: blur(4px);
     align-items: center; justify-content: center;
   }
   .modal-overlay.active { display: flex; }
@@ -205,7 +288,7 @@
     background: var(--bg2); border: 1px solid var(--border);
     border-radius: var(--radius); padding: 24px;
     min-width: 400px; max-width: 500px;
-    box-shadow: 0 16px 48px rgba(0,0,0,0.4);
+    box-shadow: 0 16px 48px var(--shadow);
   }
   .modal h2 { margin-bottom: 16px; font-size: 18px; }
   .modal p { margin-bottom: 12px; color: var(--text2); font-size: 13px; }
@@ -233,7 +316,7 @@
     display: none; position: fixed; z-index: 2000;
     background: var(--bg2); border: 1px solid var(--border);
     border-radius: var(--radius); padding: 4px 0;
-    min-width: 180px; box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+    min-width: 180px; box-shadow: 0 8px 24px var(--shadow);
   }
   .ctx-menu.active { display: block; }
   .ctx-item {
@@ -250,7 +333,7 @@
   /* Drop zone */
   .drop-zone {
     display: none; position: fixed; inset: 0; z-index: 999;
-    background: rgba(88, 166, 255, 0.1);
+    background: var(--accent-bg);
     border: 3px dashed var(--accent); pointer-events: none;
     align-items: center; justify-content: center;
   }
@@ -268,7 +351,7 @@
   .toast {
     padding: 12px 20px; border-radius: var(--radius);
     background: var(--bg2); border: 1px solid var(--border);
-    box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+    box-shadow: 0 4px 12px var(--shadow);
     font-size: 13px; animation: slideIn 0.3s ease;
     display: flex; align-items: center; gap: 8px;
   }
@@ -310,6 +393,102 @@
   .icon-archive { color: #f0883e; }
   .icon-code { color: #58a6ff; }
   .icon-pdf { color: #f85149; }
+
+  /* Login screen */
+  .login-overlay {
+    display: none; position: fixed; inset: 0; z-index: 5000;
+    background: var(--bg);
+    align-items: center; justify-content: center;
+  }
+  .login-overlay.active { display: flex; }
+  .login-card {
+    background: var(--bg2); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 40px;
+    width: 360px; box-shadow: 0 16px 48px var(--shadow);
+    text-align: center;
+  }
+  .login-card h1 { font-size: 24px; margin-bottom: 8px; color: var(--accent); }
+  .login-card p { color: var(--text2); margin-bottom: 24px; font-size: 13px; }
+  .login-card input[type="password"] {
+    width: 100%; padding: 10px 14px; border: 1px solid var(--border);
+    border-radius: var(--radius-sm); background: var(--bg);
+    color: var(--text); font-size: 14px; outline: none; margin-bottom: 16px;
+  }
+  .login-card input[type="password"]:focus { border-color: var(--accent); }
+  .login-card .login-btn {
+    width: 100%; padding: 10px; border: none; border-radius: var(--radius-sm);
+    background: var(--accent2); color: #fff; font-size: 14px;
+    cursor: pointer; transition: background 0.15s;
+  }
+  .login-card .login-btn:hover { background: var(--accent); }
+  .login-card .login-error { color: var(--danger); font-size: 13px; margin-top: 12px; display: none; }
+
+  .logout-btn {
+    margin-left: auto; padding: 4px 8px; border: 1px solid var(--border);
+    border-radius: var(--radius-sm); background: var(--bg3);
+    color: var(--text2); cursor: pointer; font-size: 11px;
+    transition: 0.15s; display: none;
+  }
+  .logout-btn:hover { color: var(--text); border-color: var(--text2); }
+  .logout-btn.auth-visible { display: inline-block; }
+  .settings-btn {
+    margin-left: auto; padding: 4px 6px; border: 1px solid var(--border);
+    border-radius: var(--radius-sm); background: var(--bg3);
+    color: var(--text2); cursor: pointer; transition: 0.15s;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .settings-btn:hover { color: var(--text); border-color: var(--text2); }
+  .settings-btn svg { width: 14px; height: 14px; }
+  .sidebar-header-actions { margin-left: auto; display: flex; gap: 4px; align-items: center; }
+  .sidebar-header-actions .logout-btn { margin-left: 0; }
+
+  /* Settings modal */
+  .settings-modal { min-width: 420px; max-width: 480px; }
+  .settings-section { margin-bottom: 20px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
+  .settings-section:last-child { margin-bottom: 0; padding-bottom: 0; border-bottom: none; }
+  .settings-section h3 {
+    font-size: 12px; font-weight: 600; text-transform: uppercase;
+    letter-spacing: 0.5px; color: var(--text2); margin-bottom: 12px;
+  }
+  .settings-row {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; margin-bottom: 10px; font-size: 13px;
+  }
+  .settings-row:last-child { margin-bottom: 0; }
+  .settings-row label { color: var(--text); flex-shrink: 0; }
+  .settings-row input[type="password"],
+  .settings-row input[type="text"],
+  .settings-row select {
+    flex: 1; max-width: 220px; padding: 6px 10px;
+    border: 1px solid var(--border); border-radius: var(--radius-sm);
+    background: var(--bg); color: var(--text); font-size: 13px; outline: none;
+  }
+  .settings-row input:focus, .settings-row select:focus { border-color: var(--accent); }
+  .settings-row input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--accent2); cursor: pointer; }
+  .settings-info { color: var(--text2); font-size: 12px; }
+  .settings-info span { color: var(--text); }
+  .settings-actions { display: flex; gap: 8px; margin-top: 12px; }
+  .settings-actions .btn {
+    padding: 6px 12px; font-size: 12px; border-radius: var(--radius-sm);
+    border: 1px solid var(--border); background: var(--bg3); color: var(--text);
+    cursor: pointer; transition: 0.15s;
+  }
+  .settings-actions .btn:hover { background: var(--hover); }
+  .settings-actions .btn-primary { background: var(--accent2); border-color: var(--accent2); color: #fff; }
+  .settings-actions .btn-primary:hover { background: var(--accent); }
+  .settings-error { color: var(--danger); font-size: 12px; margin-top: 8px; display: none; }
+  .settings-success { color: var(--success); font-size: 12px; margin-top: 8px; display: none; }
+  .modal input[type="password"] {
+    width: 100%; padding: 8px 12px; border: 1px solid var(--border);
+    border-radius: var(--radius-sm); background: var(--bg);
+    color: var(--text); font-size: 13px; outline: none; margin-bottom: 8px;
+  }
+  .modal input[type="password"]:focus { border-color: var(--accent); }
+  .modal select {
+    width: 100%; padding: 8px 12px; border: 1px solid var(--border);
+    border-radius: var(--radius-sm); background: var(--bg);
+    color: var(--text); font-size: 13px; outline: none; margin-bottom: 8px;
+  }
 </style>
 </head>
 <body>
@@ -320,6 +499,12 @@
     <div class="sidebar-header">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>
       OAKManager
+      <div class="sidebar-header-actions">
+        <button class="settings-btn" id="settingsBtn" onclick="openSettings()" title="Settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-2 2 2 2 0 01-2-2v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83 0 2 2 0 010-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 01-2-2 2 2 0 012-2h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 010-2.83 2 2 0 012.83 0l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 012-2 2 2 0 012 2v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 0 2 2 0 010 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 012 2 2 2 0 01-2 2h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+        </button>
+        <button class="logout-btn" id="logoutBtn" onclick="handleLogout()" title="Lock">Lock</button>
+      </div>
     </div>
     <div class="sidebar-section">Quick Access</div>
     <div class="sidebar-items" id="quickAccess">
@@ -490,11 +675,24 @@
 <!-- Toast Container -->
 <div class="toast-container" id="toastContainer"></div>
 
+<div class="login-overlay" id="loginOverlay">
+  <div class="login-card">
+    <h1>OAKManager</h1>
+    <p>Authentication required</p>
+    <input type="password" id="loginPassword" placeholder="Enter password" autofocus>
+    <button class="login-btn" onclick="handleLogin()">Unlock</button>
+    <div class="login-error" id="loginError">Invalid password</div>
+  </div>
+</div>
+
 <script>
 // ===== STATE =====
 const state = {
   currentPath: "/",
-  viewMode: "list",
+  viewMode: localStorage.getItem("oakmanager_view_mode") || "list",
+  showHidden: localStorage.getItem("oakmanager_show_hidden") === "true",
+  startLocation: localStorage.getItem("oakmanager_start_location") || "home",
+  colorScheme: localStorage.getItem("oakmanager_color_scheme") || "dark",
   selectedPaths: new Set(),
   clipboard: null, // { action: 'copy'|'cut', items: [...] }
   history: [],
@@ -503,18 +701,30 @@ const state = {
 };
 
 // ===== API =====
+function getAuthToken() {
+  return localStorage.getItem("oakmanager_token") || "";
+}
+
 async function api(path) {
-  const r = await fetch(path);
+  const headers = {};
+  const token = getAuthToken();
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+  const r = await fetch(path, { headers });
+  if (r.status === 401) { showLogin(); throw new Error("Authentication required"); }
   if (!r.ok) { const e = await r.json(); throw new Error(e.error || r.statusText); }
   return r.json();
 }
 
 async function apiPost(endpoint, data) {
+  const headers = { "Content-Type": "application/json" };
+  const token = getAuthToken();
+  if (token) headers["Authorization"] = `Bearer ${token}`;
   const r = await fetch(endpoint, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers,
     body: JSON.stringify(data),
   });
+  if (r.status === 401) { showLogin(); throw new Error("Authentication required"); }
   if (!r.ok) { const e = await r.json(); throw new Error(e.error || r.statusText); }
   return r.json();
 }
@@ -522,6 +732,9 @@ async function apiPost(endpoint, data) {
 // ===== NAVIGATION =====
 async function navigate(path) {
   state.currentPath = path;
+  if (state.startLocation === "last") {
+    localStorage.setItem("oakmanager_last_path", path);
+  }
   // Add to history
   if (state.historyIndex < state.history.length - 1) {
     state.history = state.history.slice(0, state.historyIndex + 1);
@@ -575,8 +788,12 @@ async function loadDirectory(path) {
   document.getElementById("statusPath").textContent = path;
   try {
     const data = await api(`/api/list?path=${encodeURIComponent(path)}`);
-    renderFiles(data);
-    document.getElementById("statusInfo").textContent = `${data.items.length} item${data.items.length !== 1 ? "s" : ""}`;
+    let items = data.items;
+    if (!state.showHidden) {
+      items = items.filter(i => !i.name.startsWith("."));
+    }
+    renderFiles({ ...data, items });
+    document.getElementById("statusInfo").textContent = `${items.length} item${items.length !== 1 ? "s" : ""}`;
   } catch (err) {
     area.innerHTML = `<div class="empty-state"><h3>Error</h3><p>${err.message}</p></div>`;
   }
@@ -751,6 +968,7 @@ function updateBreadcrumb(path) {
 // ===== VIEW MODE =====
 function setView(mode) {
   state.viewMode = mode;
+  localStorage.setItem("oakmanager_view_mode", mode);
   document.getElementById("viewList").classList.toggle("active", mode === "list");
   document.getElementById("viewGrid").classList.toggle("active", mode === "grid");
   loadDirectory(state.currentPath);
@@ -800,18 +1018,7 @@ async function confirmNewFile() {
   if (!name) return;
   const path = state.currentPath.replace(/\/+$/, "") + "/" + name;
   try {
-    const r = await fetch("/api/upload", {
-      method: "POST",
-      body: (() => {
-        const fd = new FormData();
-        fd.append("path", state.currentPath);
-        fd.append("files", new Blob([""], { type: "text/plain" }), name);
-        return fd;
-      })(),
-    });
-    // Use the paste endpoint approach instead
-    // Actually, create it via the upload with empty content
-    // Simpler: use FormData with a file containing empty string
+    await apiPost("/api/touch", { path });
     closeModal();
     toast("Created file: " + name, "success");
     await loadDirectory(state.currentPath);
@@ -931,19 +1138,34 @@ document.getElementById("fileInput").addEventListener("change", async function(e
 async function handleUpload(files) {
   const total = files.length;
   let completed = 0;
+  const errors = [];
   for (const file of files) {
     const fd = new FormData();
     fd.append("path", state.currentPath);
     fd.append("files", file);
     try {
-      await fetch("/api/upload", { method: "POST", body: fd });
+      const headers = {};
+      const token = getAuthToken();
+      if (token) headers["Authorization"] = `Bearer ${token}`;
+      const r = await fetch("/api/upload", { method: "POST", headers, body: fd });
+      if (r.status === 401) { showLogin(); throw new Error("Authentication required"); }
+      if (!r.ok) {
+        const e = await r.json().catch(() => ({}));
+        errors.push(`${file.name}: ${e.error || r.statusText}`);
+        continue;
+      }
       completed++;
     } catch (err) {
-      toast(`Failed: ${file.name} - ${err.message}`, "error");
+      errors.push(`${file.name}: ${err.message}`);
     }
   }
-  toast(`Uploaded ${completed}/${total} files`, completed === total ? "success" : "error");
-  await loadDirectory(state.currentPath);
+  for (const msg of errors) toast(msg, "error");
+  if (completed > 0) {
+    toast(`Uploaded ${completed}/${total} file${total !== 1 ? "s" : ""}`, completed === total ? "success" : "error");
+    await loadDirectory(state.currentPath);
+  } else if (total > 0) {
+    toast(`Upload failed (${total} file${total !== 1 ? "s" : ""})`, "error");
+  }
 }
 
 // ===== DOWNLOAD FROM URL =====
@@ -1325,9 +1547,205 @@ document.querySelectorAll("#quickAccess .sidebar-item").forEach(el => {
   el.addEventListener("click", () => navigate(el.dataset.path));
 });
 
+// ===== AUTH =====
+let authEnabled = false;
+
+async function handleLogin() {
+  const password = document.getElementById("loginPassword").value;
+  const errorEl = document.getElementById("loginError");
+  errorEl.style.display = "none";
+  try {
+    const r = await fetch("/api/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password }),
+    });
+    if (!r.ok) { errorEl.style.display = "block"; return; }
+    const data = await r.json();
+    localStorage.setItem("oakmanager_token", data.token);
+    document.getElementById("loginOverlay").classList.remove("active");
+    await initApp();
+  } catch { errorEl.style.display = "block"; }
+}
+
+function showLogin() {
+  localStorage.removeItem("oakmanager_token");
+  document.getElementById("loginOverlay").classList.add("active");
+  const inp = document.getElementById("loginPassword");
+  inp.value = "";
+  inp.focus();
+  document.getElementById("loginError").style.display = "none";
+}
+
+async function handleLogout() {
+  try { await apiPost("/api/logout", {}); } catch {}
+  localStorage.removeItem("oakmanager_token");
+  showLogin();
+}
+
+document.getElementById("loginPassword").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") handleLogin();
+});
+
+// ===== SETTINGS =====
+async function openSettings() {
+  let serverInfo = { version: "1.0", port: 8766, auth_enabled: authEnabled, session_timeout_hours: 24, root_dir: "/" };
+  try {
+    serverInfo = await api("/api/settings");
+  } catch {}
+
+  const viewMode = state.viewMode;
+  const showHidden = state.showHidden;
+  const startLocation = state.startLocation;
+  const colorScheme = state.colorScheme;
+
+  showModal("Settings", `
+    <div class="settings-modal">
+      <div class="settings-section">
+        <h3>Security</h3>
+        ${authEnabled ? `
+        <div class="settings-row"><label>Current password</label></div>
+        <input type="password" id="settingsCurrentPw" placeholder="Current password" autocomplete="current-password">
+        <div class="settings-row"><label>New password</label></div>
+        <input type="password" id="settingsNewPw" placeholder="New password (min 6 characters)" autocomplete="new-password">
+        <div class="settings-row"><label>Confirm password</label></div>
+        <input type="password" id="settingsConfirmPw" placeholder="Confirm new password" autocomplete="new-password">
+        <div class="settings-actions">
+          <button class="btn btn-primary" onclick="changePassword()">Change Password</button>
+          <button class="btn" onclick="handleLogout()">Lock Session</button>
+        </div>
+        <div class="settings-error" id="settingsPwError"></div>
+        <div class="settings-success" id="settingsPwSuccess"></div>
+        ` : `
+        <p class="settings-info">Authentication is disabled on this server.</p>
+        `}
+      </div>
+
+      <div class="settings-section">
+        <h3>Appearance</h3>
+        <div class="settings-row">
+          <label for="settingsColorScheme">Colour scheme</label>
+          <select id="settingsColorScheme" onchange="applyColorScheme(this.value)">
+            <option value="dark" ${colorScheme === "dark" ? "selected" : ""}>Dark (GitHub)</option>
+            <option value="light" ${colorScheme === "light" ? "selected" : ""}>Light</option>
+            <option value="midnight" ${colorScheme === "midnight" ? "selected" : ""}>Midnight</option>
+            <option value="ocean" ${colorScheme === "ocean" ? "selected" : ""}>Ocean</option>
+            <option value="forest" ${colorScheme === "forest" ? "selected" : ""}>Forest</option>
+          </select>
+        </div>
+        <div class="settings-row">
+          <label for="settingsViewMode">Default view</label>
+          <select id="settingsViewMode" onchange="applyViewSetting(this.value)">
+            <option value="list" ${viewMode === "list" ? "selected" : ""}>List</option>
+            <option value="grid" ${viewMode === "grid" ? "selected" : ""}>Grid</option>
+          </select>
+        </div>
+        <div class="settings-row">
+          <label for="settingsShowHidden">Show hidden files</label>
+          <input type="checkbox" id="settingsShowHidden" ${showHidden ? "checked" : ""} onchange="applyHiddenSetting(this.checked)">
+        </div>
+      </div>
+
+      <div class="settings-section">
+        <h3>Navigation</h3>
+        <div class="settings-row">
+          <label for="settingsStartLocation">Start location</label>
+          <select id="settingsStartLocation" onchange="applyStartLocation(this.value)">
+            <option value="home" ${startLocation === "home" ? "selected" : ""}>Home directory</option>
+            <option value="root" ${startLocation === "root" ? "selected" : ""}>Root (/)</option>
+            <option value="last" ${startLocation === "last" ? "selected" : ""}>Last visited</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="settings-section">
+        <h3>About</h3>
+        <div class="settings-row settings-info"><span>Version</span><span>${serverInfo.version}</span></div>
+        <div class="settings-row settings-info"><span>Port</span><span>${serverInfo.port}</span></div>
+        <div class="settings-row settings-info"><span>Authentication</span><span>${serverInfo.auth_enabled ? "Enabled" : "Disabled"}</span></div>
+        <div class="settings-row settings-info"><span>Session timeout</span><span>${serverInfo.session_timeout_hours} hours</span></div>
+      </div>
+
+      <div class="modal-actions" style="margin-top:16px">
+        <button class="btn btn-cancel" onclick="closeModal()">Close</button>
+      </div>
+    </div>
+  `);
+}
+
+function applyViewSetting(mode) {
+  setView(mode);
+  toast("Default view updated", "success");
+}
+
+function applyColorScheme(scheme) {
+  state.colorScheme = scheme;
+  localStorage.setItem("oakmanager_color_scheme", scheme);
+  document.documentElement.setAttribute("data-theme", scheme);
+  toast("Colour scheme updated", "success");
+}
+
+function applyHiddenSetting(checked) {
+  state.showHidden = checked;
+  localStorage.setItem("oakmanager_show_hidden", checked);
+  loadDirectory(state.currentPath);
+  toast(checked ? "Showing hidden files" : "Hidden files concealed", "success");
+}
+
+function applyStartLocation(value) {
+  state.startLocation = value;
+  localStorage.setItem("oakmanager_start_location", value);
+  if (value === "last") {
+    localStorage.setItem("oakmanager_last_path", state.currentPath);
+  }
+  toast("Start location updated", "success");
+}
+
+async function changePassword() {
+  const errEl = document.getElementById("settingsPwError");
+  const okEl = document.getElementById("settingsPwSuccess");
+  errEl.style.display = "none";
+  okEl.style.display = "none";
+
+  const current = document.getElementById("settingsCurrentPw").value;
+  const newPw = document.getElementById("settingsNewPw").value;
+  const confirm = document.getElementById("settingsConfirmPw").value;
+
+  if (!current || !newPw || !confirm) {
+    errEl.textContent = "All password fields are required";
+    errEl.style.display = "block";
+    return;
+  }
+  if (newPw.length < 6) {
+    errEl.textContent = "New password must be at least 6 characters";
+    errEl.style.display = "block";
+    return;
+  }
+  if (newPw !== confirm) {
+    errEl.textContent = "New passwords do not match";
+    errEl.style.display = "block";
+    return;
+  }
+
+  try {
+    await apiPost("/api/change-password", { current_password: current, new_password: newPw });
+    document.getElementById("settingsCurrentPw").value = "";
+    document.getElementById("settingsNewPw").value = "";
+    document.getElementById("settingsConfirmPw").value = "";
+    okEl.textContent = "Password changed successfully";
+    okEl.style.display = "block";
+    toast("Password changed", "success");
+  } catch (err) {
+    errEl.textContent = err.message;
+    errEl.style.display = "block";
+  }
+}
+
 // ===== INIT =====
-(async function init() {
-  // Get drives
+async function initApp() {
+  document.getElementById("viewList").classList.toggle("active", state.viewMode === "list");
+  document.getElementById("viewGrid").classList.toggle("active", state.viewMode === "grid");
+
   try {
     const root = await api("/api/list?path=/");
     const driveItems = root.items.filter(i => i.is_dir);
@@ -1341,7 +1759,26 @@ document.querySelectorAll("#quickAccess .sidebar-item").forEach(el => {
       driveList.appendChild(el);
     }
   } catch {}
-  await navigate("/");
+  let start = "/";
+  if (state.startLocation === "last") {
+    start = localStorage.getItem("oakmanager_last_path") || "/";
+  } else if (state.startLocation === "home") {
+    try {
+      const home = await api("/api/home");
+      if (home.home) start = home.home;
+    } catch {}
+  }
+  await navigate(start);
+}
+
+(async function init() {
+  try {
+    const authCheck = await api("/api/check-auth");
+    authEnabled = authCheck.auth_enabled;
+    document.getElementById("logoutBtn").classList.toggle("auth-visible", authEnabled);
+    if (authEnabled && !authCheck.authenticated) { showLogin(); return; }
+  } catch { showLogin(); return; }
+  await initApp();
 })();
 </script>
 </body>

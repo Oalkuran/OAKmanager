@@ -12,8 +12,11 @@ import ipaddress
 import socket
 import threading
 import uuid
+from email import policy
+from email.parser import BytesParser
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from datetime import datetime
+import time
 
 HOST = "0.0.0.0"
 PORT = 8766
@@ -22,6 +25,22 @@ FRONTEND_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fronte
 
 DOWNLOAD_JOBS = {}
 DOWNLOAD_JOBS_LOCK = threading.Lock()
+
+DEFAULT_PASSWORD = "Admin123"
+AUTH_PASSWORD = os.environ.get("OAKMANAGER_PASSWORD", "")
+SESSIONS = {}
+SESSIONS_LOCK = threading.Lock()
+SESSION_TIMEOUT = 86400  # 24 hours
+AUTH_FILE = os.path.expanduser("~/.oakmanager_auth")
+
+
+def _save_auth_password(password):
+    try:
+        with open(AUTH_FILE, "w") as f:
+            f.write(password + "\n")
+        os.chmod(AUTH_FILE, 0o600)
+    except OSError:
+        pass
 
 
 class OAKHandler(BaseHTTPRequestHandler):
@@ -70,11 +89,17 @@ class OAKHandler(BaseHTTPRequestHandler):
         self.send_response(204)
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
         self.end_headers()
 
     def do_GET(self):
         if self.path.startswith("/api/"):
+            if self.path in ("/api/login", "/api/check-auth"):
+                self._handle_api_get()
+                return
+            if not self._check_auth():
+                self._send_error("Authentication required", 401)
+                return
             self._handle_api_get()
         else:
             self._serve_frontend()
@@ -93,6 +118,16 @@ class OAKHandler(BaseHTTPRequestHandler):
 
     def _handle_api_get(self):
         try:
+            if self.path == "/api/home":
+                self._send_json({"home": os.path.expanduser("~")})
+                return
+            if self.path == "/api/check-auth":
+                ok = self._check_auth()
+                self._send_json({"authenticated": ok, "auth_enabled": bool(AUTH_PASSWORD)})
+                return
+            if self.path == "/api/settings":
+                self._handle_get_settings()
+                return
             if self.path.startswith("/api/download-status"):
                 self._handle_download_status()
                 return
@@ -210,8 +245,18 @@ class OAKHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         try:
-            if self.path == "/api/mkdir":
+            if self.path == "/api/login":
+                self._handle_login()
+                return
+            if not self._check_auth():
+                self._send_error("Authentication required", 401)
+                return
+            if self.path == "/api/logout":
+                self._handle_logout()
+            elif self.path == "/api/mkdir":
                 self._handle_mkdir()
+            elif self.path == "/api/touch":
+                self._handle_touch()
             elif self.path == "/api/rename":
                 self._handle_rename()
             elif self.path == "/api/delete":
@@ -226,6 +271,8 @@ class OAKHandler(BaseHTTPRequestHandler):
                 self._handle_paste()
             elif self.path == "/api/download-url":
                 self._handle_download_url()
+            elif self.path == "/api/change-password":
+                self._handle_change_password()
             else:
                 self._send_error("Unknown endpoint", 404)
         except Exception as e:
@@ -241,7 +288,37 @@ class OAKHandler(BaseHTTPRequestHandler):
         if not path:
             self._send_error("Path required")
             return
-        os.makedirs(path, exist_ok=True)
+        try:
+            os.makedirs(path, exist_ok=True)
+        except PermissionError:
+            self._send_error(f"Permission denied: {path}", 403)
+            return
+        except OSError as e:
+            self._send_error(str(e), 500)
+            return
+        self._send_json({"success": True, "path": path})
+
+    def _handle_touch(self):
+        data = self._get_json_body()
+        path = data.get("path", "")
+        if not path:
+            self._send_error("Path required")
+            return
+        if os.path.exists(path):
+            self._send_error("File already exists")
+            return
+        parent = os.path.dirname(path)
+        try:
+            if parent:
+                os.makedirs(parent, exist_ok=True)
+            with open(path, "wb"):
+                pass
+        except PermissionError:
+            self._send_error(f"Permission denied: {parent or path}", 403)
+            return
+        except OSError as e:
+            self._send_error(str(e), 500)
+            return
         self._send_json({"success": True, "path": path})
 
     def _handle_rename(self):
@@ -301,46 +378,60 @@ class OAKHandler(BaseHTTPRequestHandler):
             shutil.copy2(src, dst)
         self._send_json({"success": True})
 
-    def _handle_upload(self):
-        body = self._read_body()
-        boundary = self.headers.get("Content-Type", "").split("boundary=")
-        if len(boundary) < 2:
-            self._send_error("Invalid multipart")
-            return
-        boundary = boundary[1].encode()
+    def _parse_multipart_form(self, body, content_type):
+        if not content_type.lower().startswith("multipart/form-data"):
+            raise ValueError("Expected multipart form data")
+        headers = f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n"
+        msg = BytesParser(policy=policy.default).parsebytes(headers.encode() + body)
+        fields = {}
+        files = []
+        for part in msg.iter_parts():
+            name = part.get_param("name", header="content-disposition")
+            if not name:
+                continue
+            payload = part.get_payload(decode=True)
+            if payload is None:
+                payload = b""
+            filename = part.get_filename()
+            if filename:
+                files.append((name, os.path.basename(filename), payload))
+            else:
+                fields[name] = payload.decode("utf-8", errors="replace").strip()
+        return fields, files
 
-        parts = body.split(b"--" + boundary)
-        dest_path = None
+    def _handle_upload(self):
+        content_type = self.headers.get("Content-Type", "")
+        body = self._read_body()
+        try:
+            fields, files = self._parse_multipart_form(body, content_type)
+        except ValueError as e:
+            self._send_error(str(e))
+            return
+
+        dest_path = fields.get("path")
         file_data = None
         filename = None
+        for name, fname, data in files:
+            if name in ("file", "files"):
+                filename = fname
+                file_data = data
+                break
 
-        for part in parts:
-            if b"Content-Disposition" not in part:
-                continue
-            header_end = part.find(b"\r\n\r\n")
-            if header_end == -1:
-                continue
-            headers_raw = part[:header_end].decode("utf-8", errors="replace")
-            content = part[header_end + 4:]
-            content = content.rstrip(b"\r\n--")
-
-            if 'name="path"' in headers_raw:
-                dest_path = content.decode("utf-8", errors="replace").strip()
-            elif 'name="file"' in headers_raw or 'name="files"' in headers_raw:
-                for line in headers_raw.split("\r\n"):
-                    if 'filename="' in line:
-                        filename = line.split('filename="')[1].split('"')[0]
-                        break
-                file_data = content
-
-        if not file_data or not filename or not dest_path:
+        if file_data is None or not filename or not dest_path:
             self._send_error("Missing file or path data")
             return
 
         dest = os.path.join(dest_path, filename)
-        os.makedirs(dest_path, exist_ok=True)
-        with open(dest, "wb") as f:
-            f.write(file_data)
+        try:
+            os.makedirs(dest_path, exist_ok=True)
+            with open(dest, "wb") as f:
+                f.write(file_data)
+        except PermissionError:
+            self._send_error(f"Permission denied: {dest_path}", 403)
+            return
+        except OSError as e:
+            self._send_error(str(e), 500)
+            return
         self._send_json({"success": True, "path": dest})
 
     def _handle_paste(self):
@@ -537,14 +628,93 @@ class OAKHandler(BaseHTTPRequestHandler):
         thread.start()
         self._send_json({"success": True, "job_id": job_id})
 
+    def _check_auth(self):
+        if not AUTH_PASSWORD:
+            return True
+        auth = self.headers.get("Authorization", "")
+        if not auth.startswith("Bearer "):
+            return False
+        token = auth[7:]
+        with SESSIONS_LOCK:
+            if token in SESSIONS:
+                if time.time() - SESSIONS[token] < SESSION_TIMEOUT:
+                    SESSIONS[token] = time.time()
+                    return True
+                del SESSIONS[token]
+        return False
+
+    def _handle_login(self):
+        data = self._get_json_body()
+        password = data.get("password", "")
+        if password == AUTH_PASSWORD:
+            session_id = str(uuid.uuid4())
+            with SESSIONS_LOCK:
+                SESSIONS[session_id] = time.time()
+            self._send_json({"success": True, "token": session_id})
+        else:
+            self._send_error("Invalid password", 403)
+
+    def _handle_logout(self):
+        auth = self.headers.get("Authorization", "")
+        if auth.startswith("Bearer "):
+            token = auth[7:]
+            with SESSIONS_LOCK:
+                SESSIONS.pop(token, None)
+        self._send_json({"success": True})
+
+    def _handle_get_settings(self):
+        self._send_json({
+            "version": "1.0",
+            "port": PORT,
+            "auth_enabled": bool(AUTH_PASSWORD),
+            "session_timeout_hours": SESSION_TIMEOUT // 3600,
+            "root_dir": ROOT_DIR,
+        })
+
+    def _handle_change_password(self):
+        global AUTH_PASSWORD
+        if not AUTH_PASSWORD:
+            self._send_error("Authentication is not enabled", 400)
+            return
+        data = self._get_json_body()
+        current = data.get("current_password", "")
+        new_password = data.get("new_password", "")
+        if current != AUTH_PASSWORD:
+            self._send_error("Current password is incorrect", 403)
+            return
+        if len(new_password) < 6:
+            self._send_error("New password must be at least 6 characters", 400)
+            return
+        AUTH_PASSWORD = new_password
+        _save_auth_password(new_password)
+        auth = self.headers.get("Authorization", "")
+        current_token = auth[7:] if auth.startswith("Bearer ") else None
+        with SESSIONS_LOCK:
+            SESSIONS.clear()
+            if current_token:
+                SESSIONS[current_token] = time.time()
+        self._send_json({"success": True})
+
     def log_message(self, format, *args):
         print(f"[OAKManager] {args[0]}" if args else "")
 
 
 def main():
+    global AUTH_PASSWORD
+    if not AUTH_PASSWORD:
+        if os.path.exists(AUTH_FILE):
+            with open(AUTH_FILE) as f:
+                AUTH_PASSWORD = f.read().strip()
+        else:
+            AUTH_PASSWORD = DEFAULT_PASSWORD
+            _save_auth_password(AUTH_PASSWORD)
+            print(f"[OAKManager] Default password set to: {AUTH_PASSWORD}")
+            print(f"[OAKManager] Auth password saved to {AUTH_FILE}")
+
+    header_auth = " [AUTH ENABLED]" if AUTH_PASSWORD else " [NO AUTH]"
     print(f"""
   ╔══════════════════════════════════════╗
-  ║        OAKManager v1.0               ║
+  ║        OAKManager v1.0{header_auth[:19]:19s}║
   ║  Modern File Explorer                ║
   ║                                      ║
   ║  http://localhost:{PORT}                ║
