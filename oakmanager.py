@@ -12,16 +12,32 @@ import ipaddress
 import socket
 import threading
 import uuid
+import base64
+import hashlib
+import struct
+import select
+import signal
+import fcntl
+import termios
+import pty
+import subprocess
 from email import policy
 from email.parser import BytesParser
-from http.server import HTTPServer, BaseHTTPRequestHandler
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from datetime import datetime
 import time
 
 HOST = "0.0.0.0"
 PORT = 8766
 ROOT_DIR = "/"
-FRONTEND_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "frontend.html")
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+FRONTEND_PATH = os.path.join(BASE_DIR, "frontend.html")
+VENDOR_DIR = os.path.join(BASE_DIR, "vendor")
+VENDOR_FILES = {
+    "xterm.min.js": "application/javascript; charset=utf-8",
+    "xterm.css": "text/css; charset=utf-8",
+    "addon-fit.js": "application/javascript; charset=utf-8",
+}
 
 DOWNLOAD_JOBS = {}
 DOWNLOAD_JOBS_LOCK = threading.Lock()
@@ -33,6 +49,12 @@ SESSIONS_LOCK = threading.Lock()
 SESSION_TIMEOUT = 86400  # 24 hours
 AUTH_FILE = os.path.expanduser("~/.oakmanager_auth")
 
+MAX_TERMINALS = 4
+TERMINAL_SESSIONS = 0
+TERMINAL_SESSIONS_LOCK = threading.Lock()
+WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+WS_MAX_FRAME = 1024 * 1024
+
 
 def _save_auth_password(password):
     try:
@@ -41,6 +63,169 @@ def _save_auth_password(password):
         os.chmod(AUTH_FILE, 0o600)
     except OSError:
         pass
+
+
+def _validate_session(token):
+    if not AUTH_PASSWORD:
+        return True
+    if not token:
+        return False
+    with SESSIONS_LOCK:
+        ts = SESSIONS.get(token)
+        if ts is None:
+            return False
+        if time.time() - ts < SESSION_TIMEOUT:
+            SESSIONS[token] = time.time()
+            return True
+        del SESSIONS[token]
+    return False
+
+
+def _acquire_terminal_slot():
+    global TERMINAL_SESSIONS
+    with TERMINAL_SESSIONS_LOCK:
+        if TERMINAL_SESSIONS >= MAX_TERMINALS:
+            return False
+        TERMINAL_SESSIONS += 1
+        return True
+
+
+def _release_terminal_slot():
+    global TERMINAL_SESSIONS
+    with TERMINAL_SESSIONS_LOCK:
+        if TERMINAL_SESSIONS > 0:
+            TERMINAL_SESSIONS -= 1
+
+
+def _ws_accept_key(key):
+    digest = hashlib.sha1((key + WS_GUID).encode("utf-8")).digest()
+    return base64.b64encode(digest).decode("ascii")
+
+
+def _ws_send(sock, payload, opcode=0x2):
+    if isinstance(payload, str):
+        payload = payload.encode("utf-8")
+        opcode = 0x1
+    header = bytearray()
+    header.append(0x80 | (opcode & 0x0F))
+    n = len(payload)
+    if n < 126:
+        header.append(n)
+    elif n < 65536:
+        header.append(126)
+        header.extend(struct.pack("!H", n))
+    else:
+        header.append(127)
+        header.extend(struct.pack("!Q", n))
+    sock.sendall(header + payload)
+
+
+def _ws_parse_frame(buf):
+    if len(buf) < 2:
+        return None
+    b1, b2 = buf[0], buf[1]
+    opcode = b1 & 0x0F
+    masked = bool(b2 & 0x80)
+    length = b2 & 0x7F
+    idx = 2
+    if length == 126:
+        if len(buf) < 4:
+            return None
+        length = struct.unpack("!H", bytes(buf[2:4]))[0]
+        idx = 4
+    elif length == 127:
+        if len(buf) < 10:
+            return None
+        length = struct.unpack("!Q", bytes(buf[2:10]))[0]
+        idx = 10
+    if length > WS_MAX_FRAME:
+        raise ValueError("WebSocket frame too large")
+    mask_len = 4 if masked else 0
+    if len(buf) < idx + mask_len + length:
+        return None
+    if masked:
+        mask = buf[idx:idx + 4]
+        idx += 4
+        data = bytes(buf[idx + i] ^ mask[i % 4] for i in range(length))
+    else:
+        data = bytes(buf[idx:idx + length])
+    idx += length
+    return opcode, data, buf[idx:]
+
+
+def _set_winsize(fd, rows, cols):
+    rows = max(1, min(int(rows), 500))
+    cols = max(2, min(int(cols), 1000))
+    packed = struct.pack("HHHH", rows, cols, 0, 0)
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, packed)
+
+
+def _resolve_cwd(cwd):
+    if cwd:
+        cwd = os.path.normpath(cwd)
+        try:
+            if os.path.isdir(cwd) and os.access(cwd, os.X_OK):
+                return cwd
+        except OSError:
+            pass
+    home = os.path.expanduser("~")
+    if os.path.isdir(home):
+        return home
+    return "/"
+
+
+def _spawn_shell(cwd, cols, rows):
+    master_fd, slave_fd = pty.openpty()
+    try:
+        _set_winsize(master_fd, rows, cols)
+    except OSError:
+        pass
+    env = os.environ.copy()
+    env["TERM"] = "xterm-256color"
+    env["COLORTERM"] = "truecolor"
+    shell = "/bin/bash" if os.path.isfile("/bin/bash") else "/bin/sh"
+    args = [shell, "-l"] if os.path.basename(shell) == "bash" else [shell]
+    try:
+        proc = subprocess.Popen(
+            args,
+            stdin=slave_fd,
+            stdout=slave_fd,
+            stderr=slave_fd,
+            cwd=cwd,
+            env=env,
+            preexec_fn=os.setsid,
+            close_fds=True,
+        )
+    except OSError:
+        os.close(master_fd)
+        os.close(slave_fd)
+        raise
+    os.close(slave_fd)
+    return proc, master_fd
+
+
+def _kill_shell(proc, master_fd):
+    if proc is not None:
+        try:
+            os.killpg(os.getpgid(proc.pid), signal.SIGHUP)
+        except (ProcessLookupError, OSError, PermissionError):
+            pass
+        try:
+            proc.wait(timeout=1)
+        except Exception:
+            try:
+                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+            except (ProcessLookupError, OSError, PermissionError):
+                pass
+            try:
+                proc.wait(timeout=1)
+            except Exception:
+                pass
+    if master_fd is not None:
+        try:
+            os.close(master_fd)
+        except OSError:
+            pass
 
 
 class OAKHandler(BaseHTTPRequestHandler):
@@ -93,6 +278,13 @@ class OAKHandler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
+        parsed = urllib.parse.urlparse(self.path)
+        if parsed.path.startswith("/vendor/"):
+            self._serve_vendor(parsed.path)
+            return
+        if parsed.path == "/api/terminal":
+            self._handle_terminal()
+            return
         if self.path.startswith("/api/"):
             if self.path in ("/api/login", "/api/check-auth"):
                 self._handle_api_get()
@@ -103,6 +295,174 @@ class OAKHandler(BaseHTTPRequestHandler):
             self._handle_api_get()
         else:
             self._serve_frontend()
+
+    def _serve_vendor(self, url_path):
+        name = os.path.basename(url_path)
+        if name not in VENDOR_FILES:
+            self._send_error("Not found", 404)
+            return
+        path = os.path.join(VENDOR_DIR, name)
+        real_vendor = os.path.realpath(VENDOR_DIR)
+        real_path = os.path.realpath(path)
+        if real_path != os.path.join(real_vendor, name):
+            self._send_error("Not found", 404)
+            return
+        try:
+            with open(real_path, "rb") as f:
+                data = f.read()
+        except FileNotFoundError:
+            self._send_error("Not found", 404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", VENDOR_FILES[name])
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "public, max-age=86400")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _handle_terminal(self):
+        parsed = urllib.parse.urlparse(self.path)
+        params = urllib.parse.parse_qs(parsed.query)
+        token = params.get("token", [""])[0]
+        if not _validate_session(token):
+            self._send_error("Authentication required", 401)
+            return
+        upgrade = (self.headers.get("Upgrade") or "").lower()
+        if upgrade != "websocket":
+            self._send_error("WebSocket upgrade required", 400)
+            return
+        key = self.headers.get("Sec-WebSocket-Key")
+        if not key:
+            self._send_error("Missing Sec-WebSocket-Key", 400)
+            return
+        if not _acquire_terminal_slot():
+            self._send_error("Too many terminal sessions", 503)
+            return
+        cwd = _resolve_cwd(params.get("cwd", [""])[0])
+        try:
+            cols = int(params.get("cols", ["80"])[0])
+            rows = int(params.get("rows", ["24"])[0])
+        except ValueError:
+            cols, rows = 80, 24
+        proc = None
+        master_fd = None
+        headers_sent = False
+        try:
+            proc, master_fd = _spawn_shell(cwd, cols, rows)
+            accept = _ws_accept_key(key)
+            self.send_response(101, "Switching Protocols")
+            self.send_header("Upgrade", "websocket")
+            self.send_header("Connection", "Upgrade")
+            self.send_header("Sec-WebSocket-Accept", accept)
+            self.end_headers()
+            self.close_connection = True
+            self.wfile.flush()
+            headers_sent = True
+            self._pump_terminal(self.connection, proc, master_fd)
+        except Exception as e:
+            print(f"[OAKManager] Terminal error: {e}")
+            if not headers_sent:
+                try:
+                    self._send_error("Failed to start terminal", 500)
+                except Exception:
+                    pass
+        finally:
+            _kill_shell(proc, master_fd)
+            _release_terminal_slot()
+
+    def _pump_terminal(self, sock, proc, master_fd):
+        try:
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        except OSError:
+            pass
+        sock.settimeout(None)
+        try:
+            flags = fcntl.fcntl(master_fd, fcntl.F_GETFL)
+            fcntl.fcntl(master_fd, fcntl.F_SETFL, flags | os.O_NONBLOCK)
+        except OSError:
+            pass
+        buf = bytearray()
+        try:
+            while True:
+                try:
+                    readable, _, _ = select.select([sock, master_fd], [], [], 0.5)
+                except (ValueError, OSError):
+                    break
+                if master_fd in readable:
+                    try:
+                        data = os.read(master_fd, 8192)
+                    except BlockingIOError:
+                        data = None
+                    except OSError:
+                        data = b""
+                    if data is None:
+                        pass
+                    elif not data:
+                        break
+                    else:
+                        _ws_send(sock, data, 0x2)
+                if sock in readable:
+                    try:
+                        chunk = sock.recv(65536)
+                    except OSError:
+                        break
+                    if not chunk:
+                        break
+                    buf.extend(chunk)
+                    while True:
+                        frame = _ws_parse_frame(buf)
+                        if frame is None:
+                            break
+                        opcode, payload, rest = frame
+                        buf = bytearray(rest)
+                        if opcode == 0x8:
+                            try:
+                                _ws_send(sock, payload, 0x8)
+                            except OSError:
+                                pass
+                            return
+                        if opcode == 0x9:
+                            _ws_send(sock, payload, 0xA)
+                            continue
+                        if opcode == 0xA:
+                            continue
+                        if opcode in (0x1, 0x2):
+                            self._terminal_input(master_fd, opcode, payload)
+                if proc.poll() is not None and not readable:
+                    try:
+                        leftover = os.read(master_fd, 8192)
+                    except (BlockingIOError, OSError):
+                        leftover = b""
+                    if leftover:
+                        try:
+                            _ws_send(sock, leftover, 0x2)
+                        except OSError:
+                            pass
+                    break
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass
+        finally:
+            try:
+                _ws_send(sock, b"", 0x8)
+            except OSError:
+                pass
+
+    def _terminal_input(self, master_fd, opcode, payload):
+        if opcode == 0x1:
+            try:
+                msg = json.loads(payload.decode("utf-8"))
+            except (ValueError, UnicodeDecodeError):
+                os.write(master_fd, payload)
+                return
+            if isinstance(msg, dict) and msg.get("type") == "resize":
+                try:
+                    _set_winsize(master_fd, msg.get("rows", 24), msg.get("cols", 80))
+                except (OSError, TypeError, ValueError):
+                    pass
+                return
+            os.write(master_fd, payload)
+            return
+        os.write(master_fd, payload)
 
     def _serve_frontend(self):
         try:
@@ -629,19 +989,9 @@ class OAKHandler(BaseHTTPRequestHandler):
         self._send_json({"success": True, "job_id": job_id})
 
     def _check_auth(self):
-        if not AUTH_PASSWORD:
-            return True
         auth = self.headers.get("Authorization", "")
-        if not auth.startswith("Bearer "):
-            return False
-        token = auth[7:]
-        with SESSIONS_LOCK:
-            if token in SESSIONS:
-                if time.time() - SESSIONS[token] < SESSION_TIMEOUT:
-                    SESSIONS[token] = time.time()
-                    return True
-                del SESSIONS[token]
-        return False
+        token = auth[7:] if auth.startswith("Bearer ") else ""
+        return _validate_session(token)
 
     def _handle_login(self):
         data = self._get_json_body()
@@ -696,6 +1046,10 @@ class OAKHandler(BaseHTTPRequestHandler):
         self._send_json({"success": True})
 
     def log_message(self, format, *args):
+        path = urllib.parse.urlparse(self.path).path
+        if path == "/api/terminal":
+            print("[OAKManager] GET /api/terminal")
+            return
         print(f"[OAKManager] {args[0]}" if args else "")
 
 
@@ -720,7 +1074,8 @@ def main():
   ║  http://localhost:{PORT}                ║
   ╚══════════════════════════════════════╝
     """)
-    server = HTTPServer((HOST, PORT), OAKHandler)
+    server = ThreadingHTTPServer((HOST, PORT), OAKHandler)
+    server.daemon_threads = True
     try:
         server.serve_forever()
     except KeyboardInterrupt:

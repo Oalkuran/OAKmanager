@@ -150,6 +150,7 @@
 
   /* Main */
   .main { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+  .workspace { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 
   /* Toolbar */
   .toolbar {
@@ -478,6 +479,10 @@
   .settings-actions .btn-primary:hover { background: var(--accent); }
   .settings-error { color: var(--danger); font-size: 12px; margin-top: 8px; display: none; }
   .settings-success { color: var(--success); font-size: 12px; margin-top: 8px; display: none; }
+  .settings-hint { color: var(--text2); font-size: 11px; margin: -6px 0 10px; line-height: 1.4; }
+  .file-hidden .file-name,
+  .file-hidden .gi-name { opacity: 0.65; font-style: italic; }
+  .file-hidden .gi-icon { opacity: 0.65; }
   .modal input[type="password"] {
     width: 100%; padding: 8px 12px; border: 1px solid var(--border);
     border-radius: var(--radius-sm); background: var(--bg);
@@ -489,6 +494,58 @@
     border-radius: var(--radius-sm); background: var(--bg);
     color: var(--text); font-size: 13px; outline: none; margin-bottom: 8px;
   }
+
+  /* Terminal panel */
+  .terminal-panel {
+    display: none;
+    flex-direction: column;
+    height: 240px;
+    min-height: 120px;
+    border-top: 1px solid var(--border);
+    background: var(--bg);
+    position: relative;
+    flex-shrink: 0;
+  }
+  .terminal-panel.open { display: flex; }
+  .terminal-resizer {
+    position: absolute; top: 0; left: 0; right: 0; height: 6px;
+    cursor: ns-resize; z-index: 3;
+  }
+  .terminal-header {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px;
+    padding: 4px 10px 4px 16px;
+    background: var(--bg2);
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--text2);
+    user-select: none;
+    flex-shrink: 0;
+  }
+  .terminal-header .term-title {
+    display: flex; align-items: center; gap: 8px; min-width: 0;
+  }
+  .terminal-header .term-cwd {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    color: var(--text);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .terminal-header .term-actions { display: flex; gap: 4px; flex-shrink: 0; }
+  .terminal-header .btn {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 3px 8px; border: 1px solid var(--border);
+    border-radius: var(--radius-sm); background: var(--bg3);
+    color: var(--text); cursor: pointer; font-size: 11px;
+  }
+  .terminal-header .btn:hover { background: var(--hover); border-color: var(--text2); }
+  .terminal-body { flex: 1; min-height: 0; padding: 4px 8px 8px; overflow: hidden; }
+  #terminal { height: 100%; width: 100%; }
+  #terminal .xterm { height: 100%; }
+  #terminal .xterm-viewport { overflow-y: auto !important; }
+  .toolbar .btn.active-term { border-color: var(--accent); color: var(--accent); }
+  .statusbar .term-status { cursor: pointer; color: var(--text2); }
+  .statusbar .term-status:hover { color: var(--accent); }
+  .statusbar .term-status.open { color: var(--accent); }
 </style>
 </head>
 <body>
@@ -583,6 +640,13 @@
           Paste
         </button>
       </div>
+      <div class="toolbar-sep"></div>
+      <div class="toolbar-group">
+        <button class="btn" id="btnTerminal" onclick="toggleTerminal()" title="Terminal (Ctrl+`)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+          Terminal
+        </button>
+      </div>
       <div class="search-bar">
         <input type="text" id="searchInput" placeholder="Search files..." oninput="debounceSearch()">
       </div>
@@ -599,13 +663,33 @@
     <!-- Breadcrumb -->
     <div class="breadcrumb" id="breadcrumb"></div>
 
-    <!-- File Area -->
-    <div class="file-area" id="fileArea"></div>
+    <div class="workspace">
+      <!-- File Area -->
+      <div class="file-area" id="fileArea"></div>
+
+      <div class="terminal-panel" id="terminalPanel">
+        <div class="terminal-resizer" id="terminalResizer"></div>
+        <div class="terminal-header">
+          <div class="term-title">
+            <span>Terminal</span>
+            <span class="term-cwd" id="terminalCwd"></span>
+          </div>
+          <div class="term-actions">
+            <button class="btn" type="button" onclick="restartTerminal()" title="Restart shell in current folder">Restart</button>
+            <button class="btn" type="button" onclick="closeTerminal()" title="Close terminal">Close</button>
+          </div>
+        </div>
+        <div class="terminal-body" id="terminal"></div>
+      </div>
+    </div>
 
     <!-- Status Bar -->
     <div class="statusbar">
       <span id="statusPath"></span>
-      <span id="statusInfo"></span>
+      <span>
+        <span id="statusInfo"></span>
+        <span class="term-status" id="termStatus" onclick="toggleTerminal()" title="Toggle terminal (Ctrl+`)">Terminal</span>
+      </span>
     </div>
   </div>
 </div>
@@ -620,6 +704,10 @@
   <div class="ctx-item" onclick="ctxAction('open')">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
     Open
+  </div>
+  <div class="ctx-item" id="ctxTerminal" onclick="ctxAction('terminal')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+    Open terminal here
   </div>
   <div class="ctx-item" onclick="ctxAction('download')">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
@@ -685,6 +773,9 @@
   </div>
 </div>
 
+<link rel="stylesheet" href="/vendor/xterm.css">
+<script src="/vendor/xterm.min.js"></script>
+<script src="/vendor/addon-fit.js"></script>
 <script>
 // ===== STATE =====
 const state = {
@@ -780,6 +871,16 @@ function getParentPath(path) {
   return idx === 0 ? "/" : p.substring(0, idx);
 }
 
+// ===== FILE VISIBILITY =====
+function isHiddenFile(name) {
+  return name.startsWith(".");
+}
+
+function filterVisibleItems(items) {
+  if (state.showHidden) return items;
+  return items.filter(i => !isHiddenFile(i.name));
+}
+
 // ===== LOAD DIRECTORY =====
 async function loadDirectory(path) {
   const area = document.getElementById("fileArea");
@@ -788,10 +889,7 @@ async function loadDirectory(path) {
   document.getElementById("statusPath").textContent = path;
   try {
     const data = await api(`/api/list?path=${encodeURIComponent(path)}`);
-    let items = data.items;
-    if (!state.showHidden) {
-      items = items.filter(i => !i.name.startsWith("."));
-    }
+    const items = filterVisibleItems(data.items);
     renderFiles({ ...data, items });
     document.getElementById("statusInfo").textContent = `${items.length} item${items.length !== 1 ? "s" : ""}`;
   } catch (err) {
@@ -853,8 +951,9 @@ function renderListView(items) {
     </tr></thead><tbody>`;
   for (const item of items) {
     const sel = state.selectedPaths.has(item.path) ? "selected" : "";
+    const hidden = isHiddenFile(item.name) ? " file-hidden" : "";
     const icon = getFileIcon(item);
-    html += `<tr class="${sel}" data-path="${item.path}" data-dir="${item.is_dir}" ondblclick="openItem('${item.path}', ${item.is_dir})" onclick="selectItem(event, '${item.path}')">
+    html += `<tr class="${sel}${hidden}" data-path="${item.path}" data-dir="${item.is_dir}" ondblclick="openItem('${item.path}', ${item.is_dir})" onclick="selectItem(event, '${item.path}')">
       <td class="check-col"><input type="checkbox" ${sel ? "checked" : ""} onchange="toggleItem('${item.path}')" onclick="event.stopPropagation()"></td>
       <td><div class="file-name" oncontextmenu="showContextMenu(event, '${item.path}', ${item.is_dir})">${icon} ${item.name}</div></td>
       <td class="size-col">${item.size}</td>
@@ -870,8 +969,9 @@ function renderGridView(items) {
   let html = '<div class="grid-view">';
   for (const item of items) {
     const sel = state.selectedPaths.has(item.path) ? "selected" : "";
+    const hidden = isHiddenFile(item.name) ? " file-hidden" : "";
     const icon = getFileIcon(item);
-    html += `<div class="grid-item ${sel}" data-path="${item.path}" data-dir="${item.is_dir}" ondblclick="openItem('${item.path}', ${item.is_dir})" onclick="selectItem(event, '${item.path}')" oncontextmenu="showContextMenu(event, '${item.path}', ${item.is_dir})">
+    html += `<div class="grid-item ${sel}${hidden}" data-path="${item.path}" data-dir="${item.is_dir}" ondblclick="openItem('${item.path}', ${item.is_dir})" onclick="selectItem(event, '${item.path}')" oncontextmenu="showContextMenu(event, '${item.path}', ${item.is_dir})">
       <input type="checkbox" class="gi-check" ${sel ? "checked" : ""} onchange="toggleItem('${item.path}')" onclick="event.stopPropagation()">
       <div class="gi-icon">${icon.replace("span", "span style='font-size:40px'")}</div>
       <div class="gi-name">${item.name}</div>
@@ -1295,7 +1395,7 @@ async function doSearch() {
   area.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
   try {
     const data = await api(`/api/search?q=${encodeURIComponent(q)}&path=${encodeURIComponent(state.currentPath)}`);
-    const items = data.items || [];
+    const items = filterVisibleItems(data.items || []);
     if (items.length === 0) {
       area.innerHTML = `<div class="empty-state"><h3>No results</h3><p>No files matching "${q}"</p></div>`;
       document.getElementById("statusInfo").textContent = "0 results";
@@ -1307,7 +1407,8 @@ async function doSearch() {
     for (const item of items) {
       const icon = getFileIcon(item);
       const isDir = item.is_dir;
-      html += `<tr data-path="${item.path}">
+      const hidden = isHiddenFile(item.name) ? "file-hidden" : "";
+      html += `<tr class="${hidden}" data-path="${item.path}">
         <td><div class="file-name" ondblclick="openItem('${item.path}', ${isDir})">${icon} <span style="color:var(--text2)">${item.path.substring(0, item.path.lastIndexOf("/") + 1)}</span>${item.name}</div></td>
         <td class="size-col">${item.size}</td>
         <td class="date-col">${item.modified}</td>
@@ -1354,6 +1455,8 @@ function showContextMenu(event, path, isDir) {
   menu.style.top = Math.min(event.clientY, window.innerHeight - 300) + "px";
   // Enable/disable items based on context
   menu.querySelectorAll(".ctx-item").forEach(el => el.classList.remove("disabled"));
+  const termItem = document.getElementById("ctxTerminal");
+  if (termItem) termItem.classList.toggle("disabled", !isDir);
 }
 
 document.addEventListener("click", (e) => {
@@ -1367,6 +1470,9 @@ function ctxAction(action) {
   switch (action) {
     case "open":
       openItem(target.path, target.isDir);
+      break;
+    case "terminal":
+      if (target.isDir) openTerminalAt(target.path);
       break;
     case "download":
       if (!target.isDir) {
@@ -1476,10 +1582,261 @@ function toast(message, type = "info") {
   }, 3000);
 }
 
+// ===== TERMINAL =====
+const termState = {
+  term: null,
+  fitAddon: null,
+  ws: null,
+  open: false,
+  connected: false,
+  height: 240,
+  cwd: "",
+  resizeTimer: null,
+};
+
+function cssVar(name) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
+function terminalTheme() {
+  return {
+    background: cssVar("--bg") || "#0d1117",
+    foreground: cssVar("--text") || "#e6edf3",
+    cursor: cssVar("--accent") || "#58a6ff",
+    cursorAccent: cssVar("--bg") || "#0d1117",
+    selectionBackground: cssVar("--accent-bg") || "rgba(88, 166, 255, 0.3)",
+    black: cssVar("--bg"),
+    brightBlack: cssVar("--text2"),
+  };
+}
+
+function applyTerminalTheme() {
+  if (termState.term) termState.term.options.theme = terminalTheme();
+}
+
+function isTerminalActive(e) {
+  const panel = document.getElementById("terminalPanel");
+  if (!panel || !panel.classList.contains("open")) return false;
+  const target = (e && e.target) || document.activeElement;
+  if (target && panel.contains(target)) return true;
+  if (document.activeElement && panel.contains(document.activeElement)) return true;
+  return !!(target && target.classList && target.classList.contains("xterm-helper-textarea"));
+}
+
+function updateTerminalChrome() {
+  const panel = document.getElementById("terminalPanel");
+  const btn = document.getElementById("btnTerminal");
+  const status = document.getElementById("termStatus");
+  const cwdEl = document.getElementById("terminalCwd");
+  if (panel) panel.classList.toggle("open", termState.open);
+  if (btn) btn.classList.toggle("active-term", termState.open);
+  if (status) {
+    status.classList.toggle("open", termState.open);
+    status.textContent = termState.open ? (termState.connected ? "Terminal" : "Terminal (disconnected)") : "Terminal";
+  }
+  if (cwdEl) cwdEl.textContent = termState.cwd || "";
+}
+
+function ensureTerminal() {
+  if (termState.term) return termState.term;
+  const host = document.getElementById("terminal");
+  if (!host || typeof Terminal === "undefined") return null;
+  const Fit = (typeof FitAddon !== "undefined" && (FitAddon.FitAddon || FitAddon)) || null;
+  const term = new Terminal({
+    cursorBlink: true,
+    fontSize: 13,
+    fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace",
+    theme: terminalTheme(),
+    scrollback: 5000,
+    allowProposedApi: true,
+  });
+  if (Fit) {
+    termState.fitAddon = new Fit();
+    term.loadAddon(termState.fitAddon);
+  }
+  term.open(host);
+  term.onData((data) => {
+    if (termState.ws && termState.ws.readyState === WebSocket.OPEN) {
+      termState.ws.send(new TextEncoder().encode(data));
+    }
+  });
+  term.attachCustomKeyEventHandler((ev) => {
+    if ((ev.ctrlKey || ev.metaKey) && ev.key === "`") return false;
+    return true;
+  });
+  termState.term = term;
+  return term;
+}
+
+function fitAndNotify() {
+  if (!termState.term || !termState.open) return;
+  try {
+    if (termState.fitAddon) termState.fitAddon.fit();
+  } catch (err) {}
+  if (termState.ws && termState.ws.readyState === WebSocket.OPEN) {
+    termState.ws.send(JSON.stringify({
+      type: "resize",
+      cols: termState.term.cols,
+      rows: termState.term.rows,
+    }));
+  }
+}
+
+function disconnectTerminal(keepTerm) {
+  if (termState.ws) {
+    try { termState.ws.onclose = null; termState.ws.close(); } catch (err) {}
+    termState.ws = null;
+  }
+  termState.connected = false;
+  if (!keepTerm && termState.term) {
+    try { termState.term.dispose(); } catch (err) {}
+    termState.term = null;
+    termState.fitAddon = null;
+    const host = document.getElementById("terminal");
+    if (host) host.innerHTML = "";
+  }
+  updateTerminalChrome();
+}
+
+function connectTerminal(cwd) {
+  const term = ensureTerminal();
+  if (!term) {
+    toast("Terminal library failed to load", "error");
+    return;
+  }
+  disconnectTerminal(true);
+  term.reset();
+  const startCwd = cwd || state.currentPath || "/";
+  termState.cwd = startCwd;
+  updateTerminalChrome();
+  requestAnimationFrame(() => {
+    fitAndNotify();
+    const proto = location.protocol === "https:" ? "wss:" : "ws:";
+    const params = new URLSearchParams({
+      token: getAuthToken(),
+      cwd: startCwd,
+      cols: String(term.cols || 80),
+      rows: String(term.rows || 24),
+    });
+    const ws = new WebSocket(`${proto}//${location.host}/api/terminal?${params.toString()}`);
+    ws.binaryType = "arraybuffer";
+    termState.ws = ws;
+    ws.onopen = () => {
+      termState.connected = true;
+      updateTerminalChrome();
+      fitAndNotify();
+      term.focus();
+    };
+    ws.onmessage = (ev) => {
+      if (ev.data instanceof ArrayBuffer) {
+        term.write(new Uint8Array(ev.data));
+      } else if (typeof ev.data === "string") {
+        term.write(ev.data);
+      } else if (ev.data instanceof Blob) {
+        ev.data.arrayBuffer().then((buf) => term.write(new Uint8Array(buf)));
+      }
+    };
+    ws.onclose = () => {
+      if (termState.ws === ws) {
+        termState.ws = null;
+        termState.connected = false;
+        updateTerminalChrome();
+        term.write("\r\n\x1b[90m[disconnected]\x1b[0m\r\n");
+      }
+    };
+    ws.onerror = () => {
+      toast("Terminal connection failed", "error");
+    };
+  });
+}
+
+function showTerminalPanel() {
+  termState.open = true;
+  const panel = document.getElementById("terminalPanel");
+  if (panel) panel.style.height = termState.height + "px";
+  updateTerminalChrome();
+}
+
+function toggleTerminal() {
+  if (termState.open) {
+    termState.open = false;
+    updateTerminalChrome();
+    return;
+  }
+  showTerminalPanel();
+  if (!termState.connected) connectTerminal(state.currentPath);
+  else {
+    requestAnimationFrame(() => {
+      fitAndNotify();
+      if (termState.term) termState.term.focus();
+    });
+  }
+}
+
+function closeTerminal() {
+  termState.open = false;
+  disconnectTerminal(false);
+  updateTerminalChrome();
+}
+
+function restartTerminal() {
+  showTerminalPanel();
+  connectTerminal(state.currentPath);
+}
+
+function openTerminalAt(path) {
+  showTerminalPanel();
+  connectTerminal(path);
+}
+
+(function setupTerminalResize() {
+  const resizer = document.getElementById("terminalResizer");
+  const panel = document.getElementById("terminalPanel");
+  if (!resizer || !panel) return;
+  let dragging = false;
+  let startY = 0;
+  let startH = 0;
+  resizer.addEventListener("mousedown", (e) => {
+    e.preventDefault();
+    dragging = true;
+    startY = e.clientY;
+    startH = panel.getBoundingClientRect().height;
+    document.body.style.cursor = "ns-resize";
+    document.body.style.userSelect = "none";
+  });
+  window.addEventListener("mousemove", (e) => {
+    if (!dragging) return;
+    const workspace = document.querySelector(".workspace");
+    const maxH = workspace ? Math.floor(workspace.getBoundingClientRect().height * 0.8) : 600;
+    const next = Math.max(120, Math.min(maxH, startH + (startY - e.clientY)));
+    termState.height = next;
+    panel.style.height = next + "px";
+    if (termState.resizeTimer) clearTimeout(termState.resizeTimer);
+    termState.resizeTimer = setTimeout(fitAndNotify, 50);
+  });
+  window.addEventListener("mouseup", () => {
+    if (!dragging) return;
+    dragging = false;
+    document.body.style.cursor = "";
+    document.body.style.userSelect = "";
+    fitAndNotify();
+  });
+  window.addEventListener("resize", () => {
+    if (termState.resizeTimer) clearTimeout(termState.resizeTimer);
+    termState.resizeTimer = setTimeout(fitAndNotify, 80);
+  });
+})();
+
 // ===== KEYBOARD SHORTCUTS =====
 document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key === "`") {
+    e.preventDefault();
+    toggleTerminal();
+    return;
+  }
   if (document.getElementById("modalOverlay").classList.contains("active")) return;
   if (e.target.tagName === "INPUT") return;
+  if (isTerminalActive(e)) return;
 
   switch (e.key) {
     case "Delete": deleteSelected(); break;
@@ -1569,6 +1926,7 @@ async function handleLogin() {
 }
 
 function showLogin() {
+  closeTerminal();
   localStorage.removeItem("oakmanager_token");
   document.getElementById("loginOverlay").classList.add("active");
   const inp = document.getElementById("loginPassword");
@@ -1578,6 +1936,7 @@ function showLogin() {
 }
 
 async function handleLogout() {
+  closeTerminal();
   try { await apiPost("/api/logout", {}); } catch {}
   localStorage.removeItem("oakmanager_token");
   showLogin();
@@ -1644,6 +2003,7 @@ async function openSettings() {
           <label for="settingsShowHidden">Show hidden files</label>
           <input type="checkbox" id="settingsShowHidden" ${showHidden ? "checked" : ""} onchange="applyHiddenSetting(this.checked)">
         </div>
+        <p class="settings-hint">When enabled, hidden dotfiles such as <code>.bashrc</code> and <code>.gitignore</code> are shown in the file list and search results.</p>
       </div>
 
       <div class="settings-section">
@@ -1682,6 +2042,7 @@ function applyColorScheme(scheme) {
   state.colorScheme = scheme;
   localStorage.setItem("oakmanager_color_scheme", scheme);
   document.documentElement.setAttribute("data-theme", scheme);
+  applyTerminalTheme();
   toast("Colour scheme updated", "success");
 }
 
