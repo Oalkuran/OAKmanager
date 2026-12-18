@@ -49,6 +49,13 @@ SESSIONS_LOCK = threading.Lock()
 SESSION_TIMEOUT = 86400  # 24 hours
 AUTH_FILE = os.path.expanduser("~/.oakmanager_auth")
 
+# Brute-force protection for /api/login: per-IP attempt window with lockout.
+LOGIN_MAX_ATTEMPTS = 5
+LOGIN_WINDOW_SECONDS = 300
+LOGIN_LOCKOUT_SECONDS = 900
+LOGIN_ATTEMPTS = {}
+LOGIN_ATTEMPTS_LOCK = threading.Lock()
+
 MAX_TERMINALS = 4
 TERMINAL_SESSIONS = 0
 TERMINAL_SESSIONS_LOCK = threading.Lock()
@@ -993,16 +1000,64 @@ class OAKHandler(BaseHTTPRequestHandler):
         token = auth[7:] if auth.startswith("Bearer ") else ""
         return _validate_session(token)
 
+    def _login_client_ip(self):
+        return self.client_address[0] if self.client_address else "unknown"
+
+    def _login_rate_state(self, ip):
+        """Returns (locked_out_for_seconds, attempts_left). Prunes stale entries."""
+        now = time.time()
+        with LOGIN_ATTEMPTS_LOCK:
+            for key in [k for k, v in LOGIN_ATTEMPTS.items() if v["locked_until"] < now and not v["attempts"]]:
+                del LOGIN_ATTEMPTS[key]
+            entry = LOGIN_ATTEMPTS.get(ip)
+            if entry is None:
+                return 0, LOGIN_MAX_ATTEMPTS
+            if entry["locked_until"] > now:
+                return int(entry["locked_until"] - now), 0
+            entry["attempts"] = [t for t in entry["attempts"] if now - t < LOGIN_WINDOW_SECONDS]
+            if not entry["attempts"]:
+                del LOGIN_ATTEMPTS[ip]
+                return 0, LOGIN_MAX_ATTEMPTS
+            return 0, LOGIN_MAX_ATTEMPTS - len(entry["attempts"])
+
+    def _login_record_failure(self, ip):
+        now = time.time()
+        with LOGIN_ATTEMPTS_LOCK:
+            entry = LOGIN_ATTEMPTS.setdefault(ip, {"attempts": [], "locked_until": 0})
+            entry["attempts"] = [t for t in entry["attempts"] if now - t < LOGIN_WINDOW_SECONDS]
+            entry["attempts"].append(now)
+            if len(entry["attempts"]) >= LOGIN_MAX_ATTEMPTS:
+                entry["locked_until"] = now + LOGIN_LOCKOUT_SECONDS
+
     def _handle_login(self):
+        ip = self._login_client_ip()
+        locked_for, _ = self._login_rate_state(ip)
+        if locked_for > 0:
+            self.send_response(429)
+            self.send_header("Retry-After", str(locked_for))
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(json.dumps({
+                "error": f"Too many failed attempts. Try again in {locked_for} seconds."
+            }).encode())
+            return
         data = self._get_json_body()
         password = data.get("password", "")
         if password == AUTH_PASSWORD:
+            with LOGIN_ATTEMPTS_LOCK:
+                LOGIN_ATTEMPTS.pop(ip, None)
             session_id = str(uuid.uuid4())
             with SESSIONS_LOCK:
                 SESSIONS[session_id] = time.time()
             self._send_json({"success": True, "token": session_id})
         else:
-            self._send_error("Invalid password", 403)
+            self._login_record_failure(ip)
+            _, attempts_left = self._login_rate_state(ip)
+            self._send_error(
+                f"Invalid password. {attempts_left} attempts remaining before lockout.", 403
+            )
 
     def _handle_logout(self):
         auth = self.headers.get("Authorization", "")
